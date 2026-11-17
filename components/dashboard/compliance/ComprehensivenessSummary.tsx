@@ -35,7 +35,15 @@ interface FieldRow {
     status: Status;
 }
 
-export function ComprehensivenessSummary({ projects, today }: { projects: EnrichedProject[]; today?: Date }) {
+export function ComprehensivenessSummary({
+                                             projects,
+                                             today,
+                                             scopeLabel,
+                                         }: {
+    projects: EnrichedProject[];
+    today?: Date;
+    scopeLabel?: string;
+}) {
     const [showAll, setShowAll] = React.useState(false);
     const [expandedKey, setExpandedKey] = React.useState<NarrativeFieldKey | null>(null);
     const [isExporting, setIsExporting] = React.useState(false);
@@ -127,6 +135,7 @@ export function ComprehensivenessSummary({ projects, today }: { projects: Enrich
             title="Narrative field quality"
             description={
                 <>
+                    {scopeLabel && <span className="font-semibold text-indigo-600">{scopeLabel}. </span>}
                     <span className="font-semibold text-slate-800">{needsAttention}</span> of {rows.length}{' '}
                     narrative fields need attention — either rarely filled in, or filled in but too thin to meet
                     the field&apos;s requirements. Click a field to see which projects.

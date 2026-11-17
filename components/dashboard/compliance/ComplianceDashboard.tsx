@@ -113,19 +113,36 @@ export function ComplianceDashboard({ projects, today, hideAdminFilter = false }
         [projects, todayRef],
     );
 
-    const totals = React.useMemo(() => {
-        const compliant = enriched.filter((p) => p.compliance.level === 'green').length;
-        const flagged = enriched.filter((p) => p.flags.length > 0).length;
-        const outOfCompliance = enriched.filter(isOutOfCompliance).length;
+    const scopeFiltered = React.useMemo(
+        () =>
+            enriched.filter(
+                (p) =>
+                    (statusFilter === 'All' || p.projectStatus === statusFilter) &&
+                    (periodFilter === 'All' || p.epicPeriod === periodFilter) &&
+                    (adminFilter === 'All' || p.programAdmin === adminFilter),
+            ),
+        [enriched, statusFilter, periodFilter, adminFilter],
+    );
 
-        const closedComplete = enriched.filter(
+    const scopeParts = [statusFilter, periodFilter, adminFilter].filter((v) => v !== 'All');
+    const scopeLabel =
+        scopeParts.length > 0
+            ? `Scoped to ${scopeFiltered.length.toLocaleString()} ${scopeFiltered.length === 1 ? 'project' : 'projects'}: ${scopeParts.join(' · ')}`
+            : undefined;
+
+    const totals = React.useMemo(() => {
+        const compliant = scopeFiltered.filter((p) => p.compliance.level === 'green').length;
+        const flagged = scopeFiltered.filter((p) => p.flags.length > 0).length;
+        const outOfCompliance = scopeFiltered.filter(isOutOfCompliance).length;
+
+        const closedComplete = scopeFiltered.filter(
             (p) =>
                 p.compliance.level === 'green' &&
                 p.compliance.stageResults.some((s) => s.stage === 'Closeout'),
         ).length;
 
-        return { compliant, flagged, outOfCompliance, closedComplete, total: enriched.length };
-    }, [enriched]);
+        return { compliant, flagged, outOfCompliance, closedComplete, total: scopeFiltered.length };
+    }, [scopeFiltered]);
 
     const baseSet = React.useMemo(() => {
         switch (viewFilter) {
@@ -559,8 +576,8 @@ export function ComplianceDashboard({ projects, today, hideAdminFilter = false }
                 )}
             </Section>
 
-            <CompletenessFieldSummary projects={enriched} today={todayRef} />
-            <ComprehensivenessSummary projects={enriched} today={todayRef} />
+            <CompletenessFieldSummary projects={scopeFiltered} today={todayRef} scopeLabel={scopeLabel} />
+            <ComprehensivenessSummary projects={scopeFiltered} today={todayRef} scopeLabel={scopeLabel} />
         </div>
     );
 }

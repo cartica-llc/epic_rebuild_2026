@@ -19,10 +19,18 @@ type FieldRow = {
     tier: StageName;
     applicableCount: number;
     filledCount: number;
-    compliancePct: number;
+    compliancePct: number | null;
 };
 
-export function CompletenessFieldSummary({ projects, today }: { projects: EnrichedProject[]; today: Date }) {
+export function CompletenessFieldSummary({
+                                             projects,
+                                             today,
+                                             scopeLabel,
+                                         }: {
+    projects: EnrichedProject[];
+    today: Date;
+    scopeLabel?: string;
+}) {
     const [showAll, setShowAll] = React.useState(false);
     const [expandedKey, setExpandedKey] = React.useState<string | null>(null);
     const [isExporting, setIsExporting] = React.useState(false);
@@ -47,11 +55,11 @@ export function CompletenessFieldSummary({ projects, today }: { projects: Enrich
                     tier: tierDef.stage,
                     applicableCount: applicable.length,
                     filledCount,
-                    compliancePct: applicable.length > 0 ? Math.round((filledCount / applicable.length) * 1000) / 10 : 100,
+                    compliancePct: applicable.length > 0 ? Math.round((filledCount / applicable.length) * 1000) / 10 : null,
                 });
             }
         }
-        return out.sort((a, b) => a.compliancePct - b.compliancePct);
+        return out.sort((a, b) => (a.compliancePct ?? 101) - (b.compliancePct ?? 101));
     }, [projects, applicableTiersByProject]);
 
     const drilldown = React.useMemo(() => {
@@ -87,7 +95,7 @@ export function CompletenessFieldSummary({ projects, today }: { projects: Enrich
 
     if (rows.length === 0) return null;
 
-    const needsAttention = rows.filter((r) => r.compliancePct < 70).length;
+    const needsAttention = rows.filter((r) => r.compliancePct !== null && r.compliancePct < 70).length;
     const visibleRows = showAll ? rows : rows.slice(0, 10);
 
     return (
@@ -95,11 +103,10 @@ export function CompletenessFieldSummary({ projects, today }: { projects: Enrich
             title="Completeness by field"
             description={
                 <>
-                    Per-field compliance among the projects each field currently applies to — same shape as the
-                    audit report&apos;s Appendix A table (Complies / Does Not Comply / Not Applicable), so it can be
-                    checked directly against the doc field by field.{' '}
+                    {scopeLabel && <span className="font-semibold text-indigo-600">{scopeLabel}. </span>}
+                    See how each field compares with Appendix A of the audit report.{' '}
                     <span className="font-semibold text-slate-800">{needsAttention}</span> of {rows.length} fields
-                    are below 70%. Click a field to see which projects.
+                    are below 70% compliance. Click a field to view its projects.
                 </>
             }
             collapsible
@@ -155,7 +162,7 @@ export function CompletenessFieldSummary({ projects, today }: { projects: Enrich
                                     {r.filledCount}
                                 </td>
                                 <td className="py-2.5 pl-3 text-right font-mono font-bold tabular-nums text-slate-700">
-                                    {r.compliancePct}%
+                                    {r.compliancePct === null ? '—' : `${r.compliancePct}%`}
                                 </td>
                             </tr>
                             {isOpen && drilldown && (
