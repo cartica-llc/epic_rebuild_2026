@@ -1,6 +1,4 @@
 // ─── components/project_forms/StageInfoModal.tsx ─────────────────────
-// Full info modal showing all stages, their fields, descriptions,
-// cadence badges, and completion status.
 
 'use client';
 
@@ -9,6 +7,8 @@ import { createPortal } from 'react-dom';
 import type { ProjectFormData } from './types';
 import { STAGE_REQUIREMENTS, isStageFieldFilled, computeStageProgress } from './stageRequirements';
 import { CADENCE_STYLES, CADENCE_LABELS, STAGE_COLORS, COMPLETE_COLOR } from './StageProgressBar';
+
+const PENDING_BAR = '#cbd5e1'; // slate-300 — stage not due yet
 
 // ─── Cadence legend items ────────────────────────────────────────────
 
@@ -27,13 +27,15 @@ export function StageInfoModal({ isOpen, onClose, data }: {
     data: ProjectFormData;
 }) {
     const [activeStage, setActiveStage] = useState(0);
-    const progress = useMemo(() => computeStageProgress(data), [data]);
+    const [today] = useState<Date>(() => new Date());
+    const progress = useMemo(() => computeStageProgress(data, today), [data, today]);
 
     if (!isOpen || typeof document === 'undefined') return null;
 
     const currentStage = STAGE_REQUIREMENTS[activeStage];
     const currentProgress = progress[activeStage];
     const colors = STAGE_COLORS[currentStage.stage] ?? STAGE_COLORS.Entry;
+    const isDue = currentProgress.applies;
 
     return createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center">
@@ -51,11 +53,13 @@ export function StageInfoModal({ isOpen, onClose, data }: {
                         </div>
                         <div>
                             <h3 className="text-lg font-semibold text-slate-900">Reporting Stage Guide</h3>
-                            <p className="text-xs text-slate-500">Field requirements by project lifecycle stage</p>
+                            <p className="text-xs text-slate-500">
+                                What each stage requires and when it becomes due — the same checks the compliance dashboard uses
+                            </p>
                         </div>
                     </div>
                     <button type="button" onClick={onClose}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors shrink-0">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                             <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
                         </svg>
@@ -64,31 +68,42 @@ export function StageInfoModal({ isOpen, onClose, data }: {
 
                 {/* ── Stage tabs ── */}
                 <div className="px-6 pt-4 pb-0 shrink-0">
-                    <div className="flex gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {STAGE_REQUIREMENTS.map((s, i) => {
                             const p = progress[i];
                             const isActive = i === activeStage;
                             const sc = STAGE_COLORS[s.stage] ?? STAGE_COLORS.Entry;
+
+                            const idle = p.applies
+                                ? 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
+                                : 'border-dashed border-slate-200 bg-slate-50/50 hover:bg-slate-50 text-slate-500';
+
+                            const barColor = !p.applies
+                                ? PENDING_BAR
+                                : p.percent === 100
+                                    ? COMPLETE_COLOR
+                                    : sc.ring;
+
                             return (
                                 <button key={s.stage} type="button" onClick={() => setActiveStage(i)}
-                                        className={`flex-1 rounded-lg border px-3 py-2.5 text-left transition-all
-                                            ${isActive
-                                            ? `${sc.border} ${sc.bg}`
-                                            : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'}`}>
-                                    <div className="flex items-center justify-between">
-                                        <span className={`text-xs font-semibold ${isActive ? sc.text : 'text-slate-700'}`}>{s.stage}</span>
-                                        <span className={`text-[10px] font-medium ${isActive ? sc.text : 'text-slate-400'}`}>
+                                        className={`min-w-0 rounded-lg border px-3 py-2.5 text-left transition-all
+                                            ${isActive ? `${sc.border} ${sc.bg}` : idle}`}>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className={`truncate text-xs font-semibold ${isActive ? sc.text : p.applies ? 'text-slate-700' : 'text-slate-500'}`}>
+                                            {s.stage}
+                                        </span>
+                                        <span className={`shrink-0 text-[10px] font-medium ${isActive ? sc.text : 'text-slate-400'}`}>
                                             {p.filled}/{p.total}
                                         </span>
                                     </div>
                                     {/* Mini bar */}
                                     <div className={`mt-1.5 h-1 w-full rounded-full ${isActive ? 'bg-white/60' : 'bg-slate-100'}`}>
                                         <div className="h-full rounded-full transition-all duration-300"
-                                             style={{
-                                                 width: `${p.percent}%`,
-                                                 backgroundColor: p.percent === 100 ? COMPLETE_COLOR : sc.ring,
-                                             }} />
+                                             style={{ width: `${p.percent}%`, backgroundColor: barColor }} />
                                     </div>
+                                    <span className={`mt-1 block truncate text-[10px] ${p.applies ? 'text-emerald-600' : 'text-slate-400'}`}>
+                                        {p.applies ? 'Due now' : p.pendingNote}
+                                    </span>
                                 </button>
                             );
                         })}
@@ -96,15 +111,23 @@ export function StageInfoModal({ isOpen, onClose, data }: {
                 </div>
 
                 {/* ── Stage description ── */}
-                <div className="px-6 pt-3 pb-2 shrink-0">
-                    <div className={`flex items-center gap-2 rounded-lg ${colors.bg} border ${colors.border} px-3 py-2`}>
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className={`shrink-0 ${colors.text} opacity-60`}>
+                <div className="px-6 pt-3 pb-2 shrink-0 space-y-1.5">
+                    <div className={`flex items-start gap-2 rounded-lg ${colors.bg} border ${colors.border} px-3 py-2`}>
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className={`mt-0.5 shrink-0 ${colors.text} opacity-60`}>
                             <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
                             <path d="M8 7v4M8 5.5v-.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                         </svg>
                         <span className={`text-xs ${colors.text}`}>{currentStage.description}</span>
-                        <span className={`ml-auto text-xs font-semibold ${colors.text}`}>{currentProgress.percent}%</span>
+                        <span className={`ml-auto shrink-0 text-xs font-semibold ${colors.text}`}>{currentProgress.percent}%</span>
                     </div>
+
+                    {!isDue && (
+                        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                            <span className="font-semibold text-slate-600">Not required for this project yet</span>
+                            {currentProgress.pendingNote ? ` · ${currentProgress.pendingNote}` : ''}.
+                            {' '}These fields don&apos;t count against compliance until then, but anything filled in now counts early.
+                        </div>
+                    )}
                 </div>
 
                 {/* ── Field list (scrollable) ── */}
@@ -112,6 +135,7 @@ export function StageInfoModal({ isOpen, onClose, data }: {
                     <div className="space-y-1.5">
                         {currentStage.fields.map((f) => {
                             const filled = isStageFieldFilled(data, f.key);
+                            const optional = f.required === false;
                             return (
                                 <div key={f.key}
                                      className={`rounded-lg border px-3.5 py-2.5 transition-colors
@@ -119,7 +143,7 @@ export function StageInfoModal({ isOpen, onClose, data }: {
                                     <div className="flex items-start gap-2.5">
                                         {/* Status dot */}
                                         <div className={`mt-0.5 w-4 h-4 rounded-full flex items-center justify-center shrink-0
-                                            ${filled ? 'bg-teal-500' : 'border-2 border-slate-300'}`}>
+                                            ${filled ? 'bg-teal-500' : isDue ? 'border-2 border-slate-300' : 'border-2 border-dashed border-slate-300'}`}>
                                             {filled && (
                                                 <svg width="8" height="8" viewBox="0 0 10 8" fill="none">
                                                     <path d="M1 4l2.5 2.5L9 1" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -128,13 +152,18 @@ export function StageInfoModal({ isOpen, onClose, data }: {
                                         </div>
                                         {/* Label + description */}
                                         <div className="flex-1 min-w-0">
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <span className={`text-sm font-medium ${filled ? 'text-slate-400' : 'text-slate-800'}`}>
                                                     {f.label}
                                                 </span>
                                                 <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium leading-none ${CADENCE_STYLES[f.cadence] ?? CADENCE_STYLES['if-needed']}`}>
                                                     {CADENCE_LABELS[f.cadence] ?? f.cadence}
                                                 </span>
+                                                {optional && (
+                                                    <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium leading-none text-slate-500">
+                                                        Optional
+                                                    </span>
+                                                )}
                                             </div>
                                             <p className="mt-0.5 text-[11px] text-slate-400 leading-relaxed">{f.description}</p>
                                         </div>
