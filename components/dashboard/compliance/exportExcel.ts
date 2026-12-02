@@ -207,7 +207,7 @@ function buildOverviewSheet(wb: ExcelJS.Workbook, projects: EnrichedProject[], t
     ws.addRow([]);
 
     section('First annual report');
-    line('Past first annual — fields required', faDue, 'Started in a prior year and today is on/after June 1 of the following year');
+    line('Past first annual — fields required', faDue, 'At least 365 days since the project start date');
     line('Not yet due', faPending, 'Fields are tracked but do not count against compliance yet');
     line('Completed projects', faCompleted, 'All stages required');
     if (faUnknown > 0) line('No start date on record', faUnknown, 'Cannot compute the due date');
@@ -397,7 +397,7 @@ const REQUIRED_COLUMNS: ColumnDef[] = [
 const STAGE_WHEN: Record<StageName, string> = {
     Entry: 'Always — as soon as the project is in the database',
     Active: 'Always — as soon as the project is in the database',
-    'After 1st Annual': 'From June 1 of the year after the start year, or once Completed',
+    'After 1st Annual': '365 days after the project start date, or once Completed',
     Closeout: 'Once the project is Completed',
 };
 

@@ -3,50 +3,50 @@
   "slug": "quick-insights-market-maturity",
   "title": "Market Maturity",
   "category": "Insights",
-  "summary": "Understand project maturity, readiness signals, and how close projects may be to market.",
+  "summary": "See where projects may be in development, understand their scores, and find projects to review.",
   "appUrl": "https://main.d3jw16rt1hm0q7.amplifyapp.com/projects?view=market",
   "steps": [
     {
       "n": 1,
-      "title": "Market maturity overview",
-      "body": "The Market Maturity insight on the Projects page shows where projects are in development and how close they may be to market, based on maturity stage and signal score.",
-      "image": "https://static.guidde.com/v0/qg%2FdBV7fEXdlwgYMDP58SYz14Y2S7p1%2FesMG71125x8tbv8fap393K%2FfouJxnoCkRsGL3PEhrWMrs_doc.png?alt=media&token=4f6f9e87-5434-4447-bbb4-b5bf58581e10",
+      "title": "Start with Market Maturity",
+      "body": "Open the Market Maturity insight on the Projects page to explore where projects may be in development. The information comes from project leads and has not been independently checked by CPUC. Use it as a starting point for review, not a guarantee that a project is ready for market.",
+      "image": "/images/epic-guide-images/insights/market/market-01.webp",
       "alt": "Market Maturity Overview"
     },
     {
       "n": 2,
-      "title": "Understand how maturity is determined",
-      "body": "The maturity stage comes from the project's assigned development stage. If a project has multiple stages, the most advanced stage is used.",
-      "image": "https://static.guidde.com/v0/qg%2FdBV7fEXdlwgYMDP58SYz14Y2S7p1%2FesMG71125x8tbv8fap393K%2Fn7j5rdYjXn7T2X89C88gkK_doc.png?alt=media&token=d2c625b4-7806-420d-adaf-9c771aeef549",
-      "alt": "How Maturity Is Determined"
+      "title": "Read the development stage",
+      "body": "Each project's maturity label is based on the development stage reported by its project lead. If more than one stage is listed, the most advanced stage is shown. Labels such as Possible near-market and Likely at development stage suggest where a project may be. Unstaged means no development stage has been assigned.",
+      "image": "/images/epic-guide-images/insights/market/market-02.webp",
+      "alt": "Project Development Stage Labels"
     },
     {
       "n": 3,
-      "title": "Review the signal score",
-      "body": "The signal score shows how much supporting evidence exists for a project's readiness. Projects receive points for items such as a final report, completed status, match funding, leveraged funds, documented key learnings, and scaling plans.",
-      "image": "https://static.guidde.com/v0/qg%2FdBV7fEXdlwgYMDP58SYz14Y2S7p1%2FesMG71125x8tbv8fap393K%2F2dCC4Y8mJfWGLCfYpfSVoc_doc.png?alt=media&token=8d5a2436-165f-463b-b574-d828329ed693",
-      "alt": "Signal Score"
+      "title": "Understand the score",
+      "body": "The Maturity Signal score runs from 0 to 5. A project gets one point for each of these items: an uploaded final report, a status showing completion, match funding above zero, leveraged funds above zero, and documented key learnings or a scaling plan. Key learnings and a scaling plan count as one point combined. A higher score means more of these items are recorded; it does not prove market readiness.",
+      "image": "/images/epic-guide-images/insights/market/market-03.webp",
+      "alt": "Maturity Signal Score Explained"
     },
     {
       "n": 4,
-      "title": "Understand readiness bands",
-      "body": "Readiness is grouped into three bands: Strong, Emerging, and Early. Strong means the project has more readiness evidence, Emerging means it has some evidence, and Early means limited evidence is available.",
-      "image": "https://static.guidde.com/v0/qg%2FdBV7fEXdlwgYMDP58SYz14Y2S7p1%2FesMG71125x8tbv8fap393K%2Fux2fzGtk8bWJfB8MxeHVgg_doc.png?alt=media&token=6711cc63-b107-4bac-a791-e310aec847cd",
-      "alt": "Readiness Bands"
+      "title": "Read the score groups",
+      "body": "Projects are grouped by score: Early means 0–1 points, Emerging means 2–3 points, and Mature/Near-mature means 4–5 points. The chart calls the 4–5 point group Possible high potential. These groups help you compare the information recorded for projects; they do not confirm that a project is ready for market.",
+      "image": "/images/epic-guide-images/insights/market/market-04.webp",
+      "alt": "Score Groups and Point Ranges"
     },
     {
       "n": 5,
-      "title": "Filter projects",
-      "body": "Filter projects by maturity stage, readiness band, or score. The project list updates based on the selected filters and shows details such as project number, project name, project lead company, maturity stage, band, and score.",
-      "image": "https://static.guidde.com/v0/qg%2FdBV7fEXdlwgYMDP58SYz14Y2S7p1%2FesMG71125x8tbv8fap393K%2F6jvvPzyyQuTpyVzTKnoL58_doc.png?alt=media&token=f0a5bcc3-ac4b-4d85-a6b0-7760422b8e6a",
-      "alt": "Filtering Projects"
+      "title": "Find and open projects",
+      "body": "Use the Maturity, Signal Band, and Score filters to narrow the project list. Select View beside a project to open its details. A project can have a high score and still show Unstaged if supporting information is recorded but no development stage has been assigned.",
+      "image": "/images/epic-guide-images/insights/market/market-05.webp",
+      "alt": "Project Filters and View Button"
     },
     {
       "n": 6,
-      "title": "Review portfolio composition",
-      "body": "The portfolio composition section shows how projects are distributed across maturity stages. Click a section to see which projects fall into that group and compare it to the rest of the portfolio.",
-      "image": "https://static.guidde.com/v0/qg%2FdBV7fEXdlwgYMDP58SYz14Y2S7p1%2FesMG71125x8tbv8fap393K%2F9g1cs7nzoGyyJBCnz3Dy47_doc.png?alt=media&token=8cfb28b4-ebff-453e-ae00-c5eff5435497",
-      "alt": "Portfolio Composition"
+      "title": "Explore the development stage chart",
+      "body": "The Projects by Development Stage chart shows how many projects are in each stage. The colors show the score groups within each stage. Click a stage to filter the project table below and review the projects in that group.",
+      "image": "/images/epic-guide-images/insights/market/market-06.webp",
+      "alt": "Projects by Development Stage Chart"
     }
   ]
 }

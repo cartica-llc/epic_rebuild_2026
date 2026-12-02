@@ -53,7 +53,7 @@ const ACTIVE_FIELDS: FieldDef[] = [
     field({ key: 'MATCH_FUNDING', label: 'Match Funding', table: 'FINANCE_DETAIL', description: 'Match funding recorded for the project (an entered $0 counts as recorded).', cadence: 'quarterly' }),
 ];
 
-// ── After 1st Annual — due June 1 of the year after the start year ───
+// ── After 1st Annual — due 365 days after the project start date ─────
 const FIRST_ANNUAL_FIELDS: FieldDef[] = [
     field({ key: 'PROJECT_END_DATE', label: 'Project End Date', table: 'PROJECT', description: 'Formal end date of the project.', cadence: 'once' }),
     field({ key: 'PROJECT_GOALS', label: 'Project Goals', table: 'PROJECT_DETAIL', description: 'Narrative of the project goals.', cadence: 'if-needed' }),
@@ -107,7 +107,7 @@ export const AUDIT_REQUIREMENTS: StageDef[] = [
     {
         stage: 'After 1st Annual',
         description:
-            'Due with the first annual report filing — June 1 of the calendar year after the project start year — and at every check thereafter. Required immediately once a project is Completed.',
+            'Due 365 days after the project start date and at every check thereafter. Required immediately once a project is Completed.',
         fields: FIRST_ANNUAL_FIELDS,
     },
     {
@@ -117,11 +117,4 @@ export const AUDIT_REQUIREMENTS: StageDef[] = [
     },
 ];
 
-/**
- * First-annual-report trigger: month (1–12) and day. The first annual report
- * is filed after Q1, usually April–May, so June 1 is the point at which the
- * After-1st-Annual tier becomes enforceable. June 1 was proposed by the
- * stakeholder, not formally adopted — change it here if that shifts.
- */
-export const FIRST_ANNUAL_DUE_MONTH = 6;
-export const FIRST_ANNUAL_DUE_DAY = 1;
+export const FIRST_ANNUAL_GATE_DAYS = 365;

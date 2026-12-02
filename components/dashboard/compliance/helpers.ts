@@ -1,8 +1,7 @@
 // components/dashboard/compliance/helpers.ts
 
 import {
-    FIRST_ANNUAL_DUE_DAY,
-    FIRST_ANNUAL_DUE_MONTH,
+    FIRST_ANNUAL_GATE_DAYS,
     STAGE_REQUIREMENTS,
     STALE_THRESHOLD_DAYS,
 } from './fieldRequirements';
@@ -78,21 +77,24 @@ export function isRequiredField(f: FieldDef): boolean {
 // ── First-annual timing ──────────────────────────────────────────────
 
 /**
- * The date the After-1st-Annual tier becomes due for a project: June 1 (see
- * FIRST_ANNUAL_DUE_* in auditRequirements.ts) of the calendar year after the
- * project's start year.
+ * The date the After-1st-Annual tier becomes due for a project:
+ * FIRST_ANNUAL_GATE_DAYS (365, see auditRequirements.ts) days after the
+ * project's own start date.
  *
- *   started 2025-03-10 → due 2026-06-01
- *   started 2026-11-20 → due 2027-06-01
+ *   started 2025-10-31 → due 2026-10-31
+ *   started 2026-03-30 → due 2027-03-30
  *
- * The start YEAR is read in UTC because Snowflake DATE columns arrive as
- * midnight-UTC ISO strings (a Jan 1 start read in local time would roll back
- * a year). The due date itself is built as a LOCAL date so it formats as
- * "Jun 1" in every US timezone.
+ * The start DATE is read in UTC because Snowflake DATE columns arrive as
+ * midnight-UTC ISO strings (read in local time, a start date would roll back
+ * a day in US timezones). The due date itself is built as a LOCAL date so it
+ * formats as the same calendar day in every US timezone.
  */
 export function firstAnnualDueDate(projectStartDate: Date): Date {
-    const dueYear = projectStartDate.getUTCFullYear() + 1;
-    return new Date(dueYear, FIRST_ANNUAL_DUE_MONTH - 1, FIRST_ANNUAL_DUE_DAY);
+    return new Date(
+        projectStartDate.getUTCFullYear(),
+        projectStartDate.getUTCMonth(),
+        projectStartDate.getUTCDate() + FIRST_ANNUAL_GATE_DAYS,
+    );
 }
 
 /**
