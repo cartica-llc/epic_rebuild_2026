@@ -26,13 +26,20 @@ export function ProjectThumbnail({
      *  the parent card drop its gradient/mask styling when there's nothing to show. */
     onImageAvailabilityChange?: (available: boolean) => void;
 }) {
-    const [src, setSrc] = useState<string | null>(null);
+    const [resolvedImage, setResolvedImage] = useState<{
+        thumbnailKey: string;
+        src: string | null;
+    } | null>(null);
 
     const thumbnailKey = useMemo(() => {
         return imageKey ? buildThumbnailKey(imageKey) : '';
     }, [imageKey]);
 
-    const displaySrc = thumbnailKey ? src : null;
+    // Only display a URL resolved for the current key. Clearing the key or
+    // switching projects hides the previous image immediately during render.
+    const displaySrc = thumbnailKey && resolvedImage?.thumbnailKey === thumbnailKey
+        ? resolvedImage.src
+        : null;
 
     // Ref so the fetch effect below doesn't need the callback in its deps
     // (callers often pass an inline function).
@@ -43,7 +50,6 @@ export function ProjectThumbnail({
 
     useEffect(() => {
         if (!thumbnailKey) {
-            setSrc(null);
             onAvailabilityRef.current?.(false);
             return;
         }
@@ -55,12 +61,12 @@ export function ProjectThumbnail({
             .then((data) => {
                 if (cancelled) return;
                 const url = data?.url ?? null;
-                setSrc(url);
+                setResolvedImage({ thumbnailKey, src: url });
                 onAvailabilityRef.current?.(Boolean(url));
             })
             .catch(() => {
                 if (cancelled) return;
-                setSrc(null);
+                setResolvedImage(null);
                 onAvailabilityRef.current?.(false);
             });
 
@@ -70,7 +76,7 @@ export function ProjectThumbnail({
     }, [thumbnailKey]);
 
     const handleImageError = () => {
-        setSrc(null);
+        setResolvedImage(null);
         onAvailabilityRef.current?.(false);
     };
 

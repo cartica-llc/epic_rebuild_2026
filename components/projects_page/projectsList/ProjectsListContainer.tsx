@@ -254,7 +254,7 @@ export function ProjectsListContainer({
             cancelled = true;
             window.cancelAnimationFrame(frame);
         };
-    }, [currentPage, searchKeyword, filters, fetchProjects]);
+    }, [currentPage, searchKeyword, filters, fetchProjects, sortParam]);
 
     // ── Reset to page 1 on filter/search/category/view change ───────
     useEffect(() => {
