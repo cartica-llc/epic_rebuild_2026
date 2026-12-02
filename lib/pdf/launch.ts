@@ -1,9 +1,18 @@
+//lib/pdf/launch.ts
+
 import type { Browser } from "puppeteer-core";
+
+// Chromium is downloaded at runtime instead of shipped in the bundle,
+// to stay under Amplify's 220 MB build output limit.
+// Must match the installed @sparticuz/chromium-min version (149.0.0).
+const CHROMIUM_PACK =
+    "https://github.com/Sparticuz/chromium/releases/download/v149.0.0/chromium-v149.0.0-pack.x64.tar";
 
 /**
  * Launch a headless Chromium that works in two environments:
- *   - Production / serverless (AWS Lambda, Amplify SSR, Vercel): uses the
- *     Lambda-compatible binary from @sparticuz/chromium.
+ *   - Production / serverless (AWS Lambda, Amplify SSR, Vercel): uses
+ *     @sparticuz/chromium-min, which downloads the Lambda-compatible binary
+ *     into /tmp on the first launch after a cold start and reuses it after.
  *   - Local dev: uses a Chrome already installed on your machine. Set
  *     CHROME_PATH in .env.local to override the auto-detected path.
  */
@@ -12,12 +21,12 @@ export async function launchBrowser(): Promise<Browser> {
   const isProd = process.env.NODE_ENV === "production";
 
   if (isProd) {
-    const chromium = (await import("@sparticuz/chromium")).default;
+    const chromium = (await import("@sparticuz/chromium-min")).default;
     return puppeteer.launch({
       args: chromium.args,
       defaultViewport: { width: 1240, height: 1754, deviceScaleFactor: 2 },
-      executablePath: await chromium.executablePath(),
-      headless: true,
+      executablePath: await chromium.executablePath(CHROMIUM_PACK),
+      headless: "shell",
     });
   }
 
