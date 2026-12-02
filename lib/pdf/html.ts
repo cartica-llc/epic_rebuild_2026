@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Guide } from "@/lib/doc_types";
 
-
 export const BRAND = {
     org: "California Public Utilities Commission",
     product: "EPIC Database Guides",
@@ -13,72 +12,134 @@ export const BRAND = {
     poweredBy: "The Accelerate Group",
 };
 
-const GRADIENT = ["#0284c7", "#059669", "#e11d48"]; // sky-600 / emerald-600 / rose-600
+const GRADIENT = ["#0284c7", "#059669", "#e11d48"];
 const GRAD_CSS = `linear-gradient(to right, ${GRADIENT.join(", ")})`;
 
 function esc(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    return s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+const IMAGE_MIME_TYPES: Record<string, string> = {
+    ".webp": "image/webp",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".avif": "image/avif",
+};
+
+/**
+ * Standalone PDF HTML has no website origin for /images/... URLs.
+ * Embed public assets so Chromium can render them without an HTTP request.
+ * Keep the cache scoped to one export so later downloads pick up changed files.
+ */
+function pdfImageSource(src: string, cache: Map<string, string>): string {
+    if (/^(?:https?:\/\/|data:)/i.test(src)) return src;
+    if (src.startsWith("//")) return `https:${src}`;
+
+    const cached = cache.get(src);
+    if (cached) return cached;
+
+    const publicDir = path.resolve(process.cwd(), "public");
+    const pathname = decodeURIComponent(src.split(/[?#]/, 1)[0]);
+    const filePath = path.resolve(publicDir, pathname.replace(/^\/+/, ""));
+    const relative = path.relative(publicDir, filePath);
+
+    if (
+        relative === ".." ||
+        relative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relative)
+    ) {
+        throw new Error(`PDF image must be inside public: ${src}`);
+    }
+
+    const mime = IMAGE_MIME_TYPES[path.extname(filePath).toLowerCase()];
+
+    if (!mime) {
+        throw new Error(`Unsupported PDF image format: ${src}`);
+    }
+
+    let bytes: Buffer;
+
+    try {
+        bytes = fs.readFileSync(filePath);
+    } catch {
+        throw new Error(
+            `Cannot read PDF image "${src}" from "${filePath}". Ensure this public asset is included in the server deployment.`,
+        );
+    }
+
+    const dataUri = `data:${mime};base64,${bytes.toString("base64")}`;
+    cache.set(src, dataUri);
+
+    return dataUri;
 }
 
 /** Brand logo as a data URI (reads /public, with an inline fallback). */
 function logoDataUri(): string {
-  try {
-    const p = path.join(process.cwd(), "public", "logo", "cpuc-logo.png");
-    return `data:image/svg+xml;base64,${fs.readFileSync(p).toString("base64")}`;
-  } catch {
-    const fallback =
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">` +
-      `<rect x="4" y="4" width="56" height="56" rx="12" fill="#0f172a"/>` +
-      `<text x="32" y="41" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#fff">EP</text></svg>`;
-    return `data:image/svg+xml;base64,${Buffer.from(fallback).toString("base64")}`;
-  }
+    try {
+        const p = path.join(process.cwd(), "public", "logo", "cpuc-logo.png");
+
+        return `data:image/png;base64,${fs.readFileSync(p).toString("base64")}`;
+    } catch {
+        const fallback =
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">` +
+            `<rect x="4" y="4" width="56" height="56" rx="12" fill="#0f172a"/>` +
+            `<text x="32" y="41" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#fff">EP</text></svg>`;
+
+        return `data:image/svg+xml;base64,${Buffer.from(fallback).toString("base64")}`;
+    }
 }
 
 const logo = logoDataUri();
 
 export function bodyHtml(
-  guides: Guide[],
-  categories: string[],
-  guidesByCategory: Record<string, Guide[]>,
+    guides: Guide[],
+    categories: string[],
+    guidesByCategory: Record<string, Guide[]>,
 ): string {
-  const toc = categories
-    .map(
-      (cat) => `
+    const imageCache = new Map<string, string>();
+
+    const toc = categories
+        .map(
+            (cat) => `
       <div class="toc-group">
         <p class="toc-cat">${esc(cat)}</p>
         <ul>
           ${guidesByCategory[cat]
-            .map(
-              (g) => `
+                .map(
+                    (g) => `
             <li><a class="toc-row" href="#guide-${esc(g.id)}">
               <span class="toc-title">${esc(g.title)}</span>
               <span class="toc-lead"></span>
               <span class="toc-meta">${g.steps.length} ${g.steps.length === 1 ? "step" : "steps"}</span>
             </a></li>`,
-            )
-            .join("")}
+                )
+                .join("")}
         </ul>
       </div>`,
-    )
-    .join("");
+        )
+        .join("");
 
-  const guidesHtml = guides
-    .map((g) => {
-      const steps = g.steps
-        .map(
-          (s) => `
+    const guidesHtml = guides
+        .map((g) => {
+            const steps = g.steps
+                .map(
+                    (s) => `
         <li class="step">
           <div class="step-head"><span class="step-n">${s.n}.</span><h3>${esc(s.title)}</h3></div>
           ${s.body ? `<p class="step-body">${esc(s.body)}</p>` : ""}
-          ${s.image ? `<div class="step-img"><img src="${esc(s.image)}" alt="${esc(s.alt ?? s.title)}"/></div>` : ""}
+          ${s.image ? `<div class="step-img"><img src="${esc(pdfImageSource(s.image, imageCache))}" alt="${esc(s.alt ?? s.title)}"/></div>` : ""}
         </li>`,
-        )
-        .join("");
-      return `
+                )
+                .join("");
+
+            return `
       <article class="guide" id="guide-${esc(g.id)}">
         <div class="guide-head">
           <div class="rule"></div>
@@ -87,10 +148,10 @@ export function bodyHtml(
         </div>
         <ol class="steps">${steps}</ol>
       </article>`;
-    })
-    .join("");
+        })
+        .join("");
 
-  return `<!doctype html>
+    return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><style>
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background: #fff; }
@@ -177,18 +238,18 @@ export function bodyHtml(
       <a class="runhead-row" href="#contents">
         <img src="${logo}" alt=""/>
         <span class="rh-title">${esc(BRAND.product)}</span>
-<span class="rh-org">${esc(BRAND.appUrl)}</span>
+        <span class="rh-org">${esc(BRAND.appUrl)}</span>
       </a>
     </td></tr></thead>
 
-<tfoot class="runfoot"><tr><td>
-  <a class="runfoot-row" href="#contents">
-    <span>
-      ${esc(BRAND.footerGuideName)} &middot; ${esc(BRAND.poweredByLabel)} ${esc(BRAND.poweredBy)}
-    </span>
-  </a>
-  <div class="bar"></div>
-</td></tr></tfoot>
+    <tfoot class="runfoot"><tr><td>
+      <a class="runfoot-row" href="#contents">
+        <span>
+          ${esc(BRAND.footerGuideName)} &middot; ${esc(BRAND.poweredByLabel)} ${esc(BRAND.poweredBy)}
+        </span>
+      </a>
+      <div class="bar"></div>
+    </td></tr></tfoot>
 
     <tbody><tr><td>
       <div class="running-body">${guidesHtml}</div>
