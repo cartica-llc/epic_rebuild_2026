@@ -1,5 +1,7 @@
+//lib/pdf/plan.ts
+import fs from "node:fs/promises";
+import path from "node:path";
 import { getCategories, getGuidesByCategory } from "@/data/guides";
-import { prepareImage } from "./images";
 
 export interface PdfPart {
     id: string;
@@ -35,8 +37,9 @@ async function build(): Promise<PdfPlan> {
     for (const cat of categories) {
         const guides: PlanGuide[] = [];
         for (const g of getGuidesByCategory(cat)) {
+
             const sizes = await Promise.all(
-                g.steps.map((s) => (s.image ? prepareImage(s.image).then((i) => i.bytes) : Promise.resolve(0))),
+                g.steps.map((s) => (s.image ? fileSize(s.image) : Promise.resolve(0))),
             );
             let from = 0, acc = PART_OVERHEAD, chunk = 0, firstPartId = "";
             const push = (to: number) => {
@@ -58,6 +61,20 @@ async function build(): Promise<PdfPlan> {
     }
 
     return { version: hash(JSON.stringify(parts) + total), parts, outline };
+}
+
+async function fileSize(src: string): Promise<number> {
+    if (/^(?:https?:\/\/|data:)/i.test(src)) return 0;
+    const file = path.resolve(
+        process.cwd(),
+        "public",
+        decodeURIComponent(src.split(/[?#]/, 1)[0]).replace(/^\/+/, ""),
+    );
+    try {
+        return Math.round((await fs.stat(file)).size * 1.5);
+    } catch {
+        return 0;
+    }
 }
 
 function hash(s: string): string {
