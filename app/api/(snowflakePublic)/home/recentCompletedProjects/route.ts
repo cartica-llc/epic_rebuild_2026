@@ -7,8 +7,8 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { query } from '@/lib/snowflake';
 import { s3Client, S3_BUCKET } from '@/lib/s3';
 
-const DB     = process.env.DEV_SNOWFLAKE_DATABASE;
-const SCHEMA = process.env.DEV_SNOWFLAKE_SCHEMA;
+const DB     = process.env.SNOWFLAKE_DATABASE;
+const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
 
 const SIGNED_URL_TTL_SECONDS = 3600;
 const CACHE_TTL_SECONDS      = 1800;

@@ -8,9 +8,9 @@ let connectionPromise: Promise<snowflake.Connection> | null = null;
 // Private key can be stored in the env var either with real newlines
 // or with literal "\n" (common when pasting into a single-line env value).
 function loadPrivateKey(): string {
-    const raw = process.env.DEV_SNOWFLAKE_PRIVATE_KEY!;
+    const raw = process.env.SNOWFLAKE_PRIVATE_KEY!;
     const pem = raw.includes('\\n') ? raw.replace(/\\n/g, '\n') : raw;
-    const passphrase = process.env.DEV_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE;
+    const passphrase = process.env.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE;
 
     if (!passphrase) {
         // Unencrypted key, use as-is.
@@ -29,14 +29,14 @@ function getConnection(): Promise<snowflake.Connection> {
     if (!connectionPromise) {
         connectionPromise = new Promise((resolve, reject) => {
             const conn = snowflake.createConnection({
-                account: process.env.DEV_SNOWFLAKE_ACCOUNT!,
-                username: process.env.DEV_SNOWFLAKE_USER!,
+                account: process.env.SNOWFLAKE_ACCOUNT!,
+                username: process.env.SNOWFLAKE_USER!,
                 authenticator: 'SNOWFLAKE_JWT',
                 privateKey: loadPrivateKey(),
-                database: process.env.DEV_SNOWFLAKE_DATABASE!,
-                schema: process.env.DEV_SNOWFLAKE_SCHEMA!,
-                warehouse: process.env.DEV_SNOWFLAKE_WAREHOUSE!,
-                role: process.env.DEV_SNOWFLAKE_ROLE!,
+                database: process.env.SNOWFLAKE_DATABASE!,
+                schema: process.env.SNOWFLAKE_SCHEMA!,
+                warehouse: process.env.SNOWFLAKE_WAREHOUSE!,
+                role: process.env.SNOWFLAKE_ROLE!,
             });
             conn.connect((err) => {
                 if (err) {

@@ -1,8 +1,8 @@
 // app/api/(snowflakePublic)/(projects_insights)/_shared.ts
 import type { NextResponse } from 'next/server';
 
-const DB = process.env.DEV_SNOWFLAKE_DATABASE;
-const SCHEMA = process.env.DEV_SNOWFLAKE_SCHEMA;
+const DB = process.env.SNOWFLAKE_DATABASE;
+const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
 
 export const T = `${DB}.${SCHEMA}`;
 

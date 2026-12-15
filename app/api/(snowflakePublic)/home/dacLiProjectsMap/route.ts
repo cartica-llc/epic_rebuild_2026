@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { query } from '@/lib/snowflake';
 
-const DB     = process.env.DEV_SNOWFLAKE_DATABASE;
-const SCHEMA = process.env.DEV_SNOWFLAKE_SCHEMA;
+const DB     = process.env.SNOWFLAKE_DATABASE;
+const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
 
 const S_MAX_AGE              = 3600;
 const STALE_WHILE_REVALIDATE = 600;
