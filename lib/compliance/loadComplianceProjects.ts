@@ -9,8 +9,8 @@ import { scoreProjectNarratives } from '@/components/dashboard/compliance/compre
 
 import type { ComplianceScope } from './complianceScope';
 
-const DB = process.env.DEV_SNOWFLAKE_DATABASE;
-const SCHEMA = process.env.DEV_SNOWFLAKE_SCHEMA;
+const DB = process.env.SNOWFLAKE_DATABASE;
+const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
 
 type Row = Record<string, unknown>;
 
