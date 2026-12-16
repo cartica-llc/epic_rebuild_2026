@@ -36,6 +36,19 @@ interface DetailRow {
     CYBER_SECURITY_CONSIDERATIONS: boolean | number | null;
     IS_ENERGY_EFFICIENCY_WORKPAPER_PRODUCED: boolean | number | null;
     COMMUNITY_BENEFITS: boolean | number | null;
+
+    // PROJECT_METRIC
+    PROJECTED_PROJECT_BENEFITS: string | null;
+    ELECTRICITY_SYSTEM_RELIABILITY_IMPACTS: string | null;
+    ELECTRICITY_SYSTEM_SAFETY_IMPACTS: string | null;
+    GHG_IMPACTS: string | null;
+    ENVIRONMENTAL_IMPACTS_NON_GHG: string | null;
+    RATEPAYERS_BENEFITS: string | null;
+    COMMUNITY_BENEFITS_DESC: string | null;
+    ENERGY_IMPACTS: string | null;
+    INFRASTRUCTURE_COST_REDUCTIONS_AND_ECONOMIC_BENEFITS: string | null;
+    OTHER_IMPACTS: string | null;
+    INFORMATION_DISSEMINATION: string | null;
 }
 
 interface NameRow {
@@ -54,14 +67,6 @@ export async function GET(_req: Request, { params }: RouteContext) {
     }
 
     try {
-        // NOTE on districts: the schema has both BEFORE_REDISTRICTED and
-        // AFTER_REDISTRICTED FKs. We currently surface the BEFORE columns
-        // (as named in the mockup). Switch to the *_AFTER_* columns once
-        // that's the preferred display mode.
-        //
-        // NOTE on district display: show the actual district number, not the
-        // *_NAME description. In SENATE_DISTRICT / ASSEMBLY_DISTRICT the ID is
-        // the district number (the projectsList lookups route uses it the same way).
         const rows = (await query(`
             SELECT
                 pd.PROJECT_DETAIL_ID,
@@ -92,10 +97,24 @@ export async function GET(_req: Request, { params }: RouteContext) {
                 p.STANDARDS,
                 p.CYBER_SECURITY_CONSIDERATIONS,
                 p.IS_ENERGY_EFFICIENCY_WORKPAPER_PRODUCED,
-                p.COMMUNITY_BENEFITS
+                p.COMMUNITY_BENEFITS,
+
+                pm.PROJECTED_PROJECT_BENEFITS,
+                pm.ELECTRICITY_SYSTEM_RELIABILITY_IMPACTS,
+                pm.ELECTRICITY_SYSTEM_SAFETY_IMPACTS,
+                pm.GHG_IMPACTS,
+                pm.ENVIRONMENTAL_IMPACTS_NON_GHG,
+                pm.RATEPAYERS_BENEFITS,
+                pm.COMMUNITY_BENEFITS_DESC,
+                pm.ENERGY_IMPACTS,
+                pm.INFRASTRUCTURE_COST_REDUCTIONS_AND_ECONOMIC_BENEFITS,
+                pm.OTHER_IMPACTS,
+                pm.INFORMATION_DISSEMINATION
             FROM ${T}.PROJECT p
             LEFT JOIN ${T}.PROJECT_DETAIL pd
                 ON p.PROJECT_DETAIL_PROJECT_DETAIL_ID = pd.PROJECT_DETAIL_ID
+            LEFT JOIN ${T}.PROJECT_METRIC pm
+                ON p.PROJECT_METRIC_PROJECT_METRIC_ID = pm.PROJECT_METRIC_ID
             LEFT JOIN ${T}.SENATE_DISTRICT sd
                 ON p.LEGISLATIVE_DISTRICT_SENATE_DISTRICT_BEFORE_REDISTRICTED_ID = sd.SENATE_DISTRICT_ID
             LEFT JOIN ${T}.ASSEMBLY_DISTRICT ad
@@ -228,20 +247,18 @@ export async function GET(_req: Request, { params }: RouteContext) {
             isEnergyEfficiencyWorkpaperProduced: toBool(r.IS_ENERGY_EFFICIENCY_WORKPAPER_PRODUCED),
             communityBenefits: toBool(r.COMMUNITY_BENEFITS),
 
-            // PROJECT_METRIC fields — table exists but columns not yet mapped.
-            // Leave as null until DESC TABLE PROJECT_METRIC is run. The Story
-            // tab's Project Metrics section will show "No data available." placeholders.
-            projectedProjectBenefits: null,
-            electricitySystemReliabilityImpacts: null,
-            electricitySystemSafetyImpacts: null,
-            ghgImpacts: null,
-            otherEnvirionmentalImpacts: null,
-            ratepayerImpacts: null,
-            communityBenefitsDesc: null,
-            energyImpacts: null,
-            infrastructureCostReductions: null,
-            otherImpacts: null,
-            informationDissemination: null,
+            // PROJECT_METRIC fields (Story tab → Project Metrics)
+            projectedProjectBenefits: r.PROJECTED_PROJECT_BENEFITS,
+            electricitySystemReliabilityImpacts: r.ELECTRICITY_SYSTEM_RELIABILITY_IMPACTS,
+            electricitySystemSafetyImpacts: r.ELECTRICITY_SYSTEM_SAFETY_IMPACTS,
+            ghgImpacts: r.GHG_IMPACTS,
+            otherEnvirionmentalImpacts: r.ENVIRONMENTAL_IMPACTS_NON_GHG,
+            ratepayerImpacts: r.RATEPAYERS_BENEFITS,
+            communityBenefitsDesc: r.COMMUNITY_BENEFITS_DESC,
+            energyImpacts: r.ENERGY_IMPACTS,
+            infrastructureCostReductions: r.INFRASTRUCTURE_COST_REDUCTIONS_AND_ECONOMIC_BENEFITS,
+            otherImpacts: r.OTHER_IMPACTS,
+            informationDissemination: r.INFORMATION_DISSEMINATION,
 
             investmentAreas,
             developmentStages,
