@@ -1,5 +1,4 @@
 // ─── components/projects_page/projectsList/ProjectsList_Export.tsx ─────
-// Export modal — "Filtered Results" (single sheet) or "Entire Database" (4 sheets)
 
 'use client';
 

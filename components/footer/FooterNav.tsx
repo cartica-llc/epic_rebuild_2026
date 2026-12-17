@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useState, useCallback } from 'react';
+import { useSession, signOut } from 'next-auth/react';
 
 import { motion } from 'motion/react';
 
@@ -23,6 +24,9 @@ const links = [
 ] as const;
 
 export function FooterNav() {
+    const { data: session } = useSession();
+    const isSignedIn = !!session?.user;
+
     const [modalOpen, setModalOpen] = useState(false);
     const handleClose = useCallback(() => setModalOpen(false), []);
 
@@ -53,10 +57,10 @@ export function FooterNav() {
                 <li>
                     <button
                         type="button"
-                        onClick={() => setModalOpen(true)}
+                        onClick={() => (isSignedIn ? signOut({ callbackUrl: '/' }) : setModalOpen(true))}
                         className="text-sm text-slate-600 hover:text-slate-900 transition-colors"
                     >
-                        Sign In
+                        {isSignedIn ? 'Sign Out' : 'Sign In'}
                     </button>
                 </li>
             </ul>

@@ -1,93 +1,24 @@
-// ─── api/projectsList/export/awardbands.ts ─────────────────
-// Filtered Results export — single-sheet .xlsx respecting current search + filters
+// app/api/projectsList/export/route.ts
+
 
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/snowflake';
 import ExcelJS from 'exceljs';
+import { RECENT_LIMIT, buildFilterWheres, getSort, orderByClause } from '../_filters';
 
 const DB = process.env.SNOWFLAKE_DATABASE;
 const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
 
-function safeStr(v: string) { return v.replace(/'/g, "''"); }
-function safeInt(v: string) { const n = parseInt(v, 10); return isNaN(n) ? null : n; }
-function safeFloat(v: string) { const n = parseFloat(v.replace(/[$,]/g, '')); return isNaN(n) ? null : n; }
-
-function buildFilterClauses(sp: URLSearchParams): string {
-    const c: string[] = [];
-
-    const search = sp.get('search')?.trim();
-    if (search) {
-        const s = safeStr(search);
-        c.push(`(
-            LOWER(p.PROJECT_NAME) LIKE LOWER('%${s}%')
-            OR LOWER(p.PROJECT_NUMBER) LIKE LOWER('%${s}%')
-            OR LOWER(leadCompany.COMPANY_NAME) LIKE LOWER('%${s}%')
-            OR LOWER(p.PERSON_CONTACT_FIRST_NAME) LIKE LOWER('%${s}%')
-            OR LOWER(p.PERSON_CONTACT_LAST_NAME) LIKE LOWER('%${s}%')
-        )`);
-    }
-
-    const investmentAreaId = safeInt(sp.get('investmentAreaId') ?? '');
-    if (investmentAreaId !== null) {
-        c.push(`EXISTS (SELECT 1 FROM ${DB}.${SCHEMA}.PROJECT_HAS_INVESTMENT_AREA x WHERE x.PROJECT_PROJECT_ID = p.PROJECT_ID AND x.INVESTMENT_AREA_INVESTMENT_AREA_ID = ${investmentAreaId})`);
-    }
-
-    const projectTypeId = safeInt(sp.get('projectTypeId') ?? '');
-    if (projectTypeId !== null) c.push(`p.PROJECT_TYPE_PROJECT_TYPE_ID = ${projectTypeId}`);
-
-    const developmentStageId = safeInt(sp.get('developmentStageId') ?? '');
-    if (developmentStageId !== null) {
-        c.push(`EXISTS (SELECT 1 FROM ${DB}.${SCHEMA}.PROJECT_HAS_DEVELOPMENT_STAGE x WHERE x.PROJECT_PROJECT_ID = p.PROJECT_ID AND x.DEVELOPMENT_STAGE_DEVELOPMENT_STAGE_ID = ${developmentStageId})`);
-    }
-
-    const status = sp.get('status')?.trim();
-    if (status) c.push(`LOWER(p.PROJECT_STATUS) = LOWER('${safeStr(status)}')`);
-
-    const programAdminId = safeInt(sp.get('programAdminId') ?? '');
-    if (programAdminId !== null) c.push(`p.PROGRAM_ADMIN_PROGRAM_ADMIN_ID = ${programAdminId}`);
-
-    const investmentPeriodId = safeInt(sp.get('investmentPeriodId') ?? '');
-    if (investmentPeriodId !== null) c.push(`p.INVESTMENT_PROGRAM_PERIOD_PERIOD_ID = ${investmentPeriodId}`);
-
-    const cpucProceedingId = safeInt(sp.get('cpucProceedingId') ?? '');
-    if (cpucProceedingId !== null) {
-        c.push(`EXISTS (SELECT 1 FROM ${DB}.${SCHEMA}.PROJECT_HAS_CPUC_PROCEEDING x WHERE x.PROJECT_PROJECT_ID = p.PROJECT_ID AND x.CPUC_PROCEEDING_CPUC_PROCEEDING_ID = ${cpucProceedingId})`);
-    }
-
-    const businessClassId = safeInt(sp.get('businessClassId') ?? '');
-    if (businessClassId !== null) {
-        c.push(`EXISTS (SELECT 1 FROM ${DB}.${SCHEMA}.PROJECT_DETAIL_HAS_BUSINESS_CLASSIFICATION x WHERE x.PROJECT_DETAIL_PROJECT_DETAIL_ID = p.PROJECT_DETAIL_PROJECT_DETAIL_ID AND x.BUSINESS_CLASSIFICATION_BUSINESS_CLASSIFICATION_ID = ${businessClassId})`);
-    }
-
-    const utilityServiceId = safeInt(sp.get('utilityServiceId') ?? '');
-    if (utilityServiceId !== null) {
-        c.push(`EXISTS (SELECT 1 FROM ${DB}.${SCHEMA}.PROJECT_DETAIL_HAS_UTILITY_SERVICE_AREA x WHERE x.PROJECT_DETAIL_PROJECT_DETAIL_ID = p.PROJECT_DETAIL_PROJECT_DETAIL_ID AND x.UTILITY_SERVICE_AREA_UTILITY_SERVICE_AREA_ID = ${utilityServiceId})`);
-    }
-
-    const assemblyDistrictId = safeInt(sp.get('assemblyDistrictId') ?? '');
-    if (assemblyDistrictId !== null) c.push(`p.LEGISLATIVE_DISTRICT_ASSEMBLY_DISTRICT_AFTER_REDISTRICTED_ID = ${assemblyDistrictId}`);
-
-    const senateDistrictId = safeInt(sp.get('senateDistrictId') ?? '');
-    if (senateDistrictId !== null) c.push(`p.LEGISLATIVE_DISTRICT_SENATE_DISTRICT_AFTER_REDISTRICTED_ID = ${senateDistrictId}`);
-
-    const contractMin = safeFloat(sp.get('contractMin') ?? '');
-    if (contractMin !== null) c.push(`fd.COMMITED_FUNDING_AMT >= ${contractMin}`);
-
-    const contractMax = safeFloat(sp.get('contractMax') ?? '');
-    if (contractMax !== null) c.push(`fd.COMMITED_FUNDING_AMT <= ${contractMax}`);
-
-    if (sp.get('disadvantaged') === '1') c.push(`p.CPUC_DAC = 1`);
-    if (sp.get('lowIncome') === '1') c.push(`p.CPUC_LI = 1`);
-    if (sp.get('communityBenefits') === '1') c.push(`p.COMMUNITY_BENEFITS = 1`);
-
-    return c.length > 0 ? 'AND ' + c.join('\n            AND ') : '';
-}
-
 export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
-        const filterClause = buildFilterClauses(searchParams);
         const t = `${DB}.${SCHEMA}`;
+        const sort = getSort(searchParams);
+
+        const whereClause = [
+            'COALESCE(p.IS_ACTIVE, 1) = 1',
+            ...buildFilterWheres(searchParams, t, 'leadCompany'),
+        ].join('\n    AND ');
 
         const sql = `
 WITH ProjectInvestmentAreas AS (
@@ -153,9 +84,9 @@ FROM ${t}.PROJECT p
     LEFT JOIN ProjectDevelopmentStages pds ON pds.PROJECT_PROJECT_ID = p.PROJECT_ID
     LEFT JOIN ProjectBusinessClassifications pbc ON pbc.PROJECT_DETAIL_PROJECT_DETAIL_ID = p.PROJECT_DETAIL_PROJECT_DETAIL_ID
     LEFT JOIN ProjectUtilityServiceAreas pusa ON pusa.PROJECT_DETAIL_PROJECT_DETAIL_ID = p.PROJECT_DETAIL_PROJECT_DETAIL_ID
-WHERE COALESCE(p.IS_ACTIVE, 1) = 1
-${filterClause}
-ORDER BY p.PROJECT_ID DESC`;
+WHERE ${whereClause}
+ORDER BY ${orderByClause(sort)}
+${sort ? `LIMIT ${RECENT_LIMIT}` : ''}`;
 
         const rows = (await query(sql)) as Record<string, unknown>[];
 
@@ -192,7 +123,6 @@ ORDER BY p.PROJECT_ID DESC`;
 
         ws.columns = columns;
 
-        // Style header
         const headerRow = ws.getRow(1);
         headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
         headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
@@ -203,7 +133,6 @@ ORDER BY p.PROJECT_ID DESC`;
             ws.addRow(columns.map((col) => row[col.key] ?? ''));
         }
 
-        // Currency format
         for (const colNum of [11, 12, 13, 14, 15, 16]) {
             ws.getColumn(colNum).numFmt = '$#,##0.00';
         }

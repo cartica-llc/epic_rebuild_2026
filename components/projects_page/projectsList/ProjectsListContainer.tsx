@@ -2,7 +2,7 @@
 
 'use client';
 
-import { useEffect, useCallback, useState, useRef } from 'react';
+import { useEffect, useCallback, useMemo, useState, useRef } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { Search, EyeOff } from 'lucide-react';
@@ -11,6 +11,7 @@ import {
     ProjectFilters,
     FilterPills,
     defaultFilters,
+    filtersFromParams,
     filtersToParams,
 } from './ProjectsList_Filters';
 import { ProjectExport } from './ProjectsList_Export';
@@ -18,53 +19,9 @@ import type { FilterValues, LookupData } from './ProjectsList_Filters';
 import type { Project } from './ProjectsList';
 
 const ITEMS_PER_PAGE = 100;
-
-// "Recently added" / "Recently completed" are quick-glance lists, not
-// something you page through — cap them to the first 25 and skip pagination.
 const SORT_VIEW_LIMIT = 25;
-
-// Prefilters that change the *sort/scope* of the list rather than being a
-// user-picked filter. 'all-projects' means "no special sort" (default).
 const SORTABLE_PREFILTERS = new Set(['recently-added', 'recently-completed']);
-
-// ── Filter keys for URL sync ─────────────────────────────────────────
-const FILTER_PARAM_KEYS: (keyof FilterValues)[] = [
-    'investmentAreaId',
-    'projectTypeId',
-    'developmentStageId',
-    'status',
-    'programAdminId',
-    'investmentPeriodId',
-    'cpucProceedingId',
-    'businessClassId',
-    'utilityServiceId',
-    'assemblyDistrictId',
-    'senateDistrictId',
-    'leadCompanyId',
-    'contractMin',
-    'contractMax',
-    'disadvantaged',
-    'lowIncome',
-    'communityBenefits',
-    'inactiveFilter',
-];
-
-function filtersFromUrl(sp: URLSearchParams): FilterValues {
-    const f = { ...defaultFilters };
-
-    for (const key of FILTER_PARAM_KEYS) {
-        const val = sp.get(key);
-        if (val !== null) {
-            if (typeof f[key] === 'boolean') {
-                (f as Record<string, unknown>)[key] = val === '1' || val === 'true';
-            } else {
-                (f as Record<string, unknown>)[key] = val;
-            }
-        }
-    }
-
-    return f;
-}
+const FILTER_PARAM_KEYS = [...Object.keys(defaultFilters), 'leadCompanyId'];
 
 function buildApiParams(
     page: number,
@@ -82,8 +39,7 @@ function buildApiParams(
     if (search.trim()) params.set('search', search.trim());
     if (sort) params.set('sort', sort);
 
-    const fp = filtersToParams(filters);
-    for (const [key, value] of Object.entries(fp)) params.set(key, value);
+    for (const [key, value] of filtersToParams(filters)) params.append(key, value);
 
     if (filters.inactiveFilter && inactiveScopeAdminId) {
         params.set('inactiveScope', inactiveScopeAdminId);
@@ -92,10 +48,7 @@ function buildApiParams(
     return params;
 }
 
-// ─── Props ───────────────────────────────────────────────────────────
 interface ProjectsListContainerProps {
-    /** Sidebar prefilter id ('all-projects' | 'recently-added' | 'recently-completed').
-     *  Anything not in SORTABLE_PREFILTERS is treated as the default (no sort param). */
     activePrefilter?: string;
     categoryFilter?: string | null;
     onClearFilter?: () => void;
@@ -114,8 +67,6 @@ export function ProjectsListContainer({
     const pathname      = usePathname();
     const searchParams  = useSearchParams();
     const { data: session } = useSession();
-
-    // ── Admin visibility ─────────────────────────────────────────────
     const userGroups: string[] = (session?.user as { groups?: string[] })?.groups ?? [];
     const userOrg: string | null = (session?.user as { organization?: string | null })?.organization ?? null;
     const isMasterAdmin   = userGroups.includes('MasterAdmin');
@@ -124,13 +75,15 @@ export function ProjectsListContainer({
 
     const inactiveScopeAdminId: string | null =
         isProgramAdmin && !isMasterAdmin ? userOrg ?? null : null;
-
-    // Sort key derived from the sidebar prefilter — undefined means "default order".
     const sortParam = SORTABLE_PREFILTERS.has(activePrefilter) ? activePrefilter : undefined;
     const activeLimit = sortParam ? SORT_VIEW_LIMIT : ITEMS_PER_PAGE;
+    const [rawFilters,     setFilters]       = useState<FilterValues>(() => filtersFromParams(searchParams));
 
-    // ── Local state ──────────────────────────────────────────────────
-    const [filters,        setFilters]       = useState<FilterValues>(() => filtersFromUrl(searchParams));
+    const filters = useMemo<FilterValues>(
+        () => (rawFilters.inactiveFilter && !canViewInactive ? { ...rawFilters, inactiveFilter: '' } : rawFilters),
+        [rawFilters, canViewInactive],
+    );
+
     const [inputValue,     setInputValue]    = useState(searchParams.get('search') ?? searchTerm);
     const [searchKeyword,  setSearchKeyword] = useState(searchParams.get('search') ?? searchTerm);
 
@@ -141,6 +94,7 @@ export function ProjectsListContainer({
     const [totalCount,  setTotalCount]  = useState(0);
 
     const [lookups, setLookups] = useState<LookupData | null>(null);
+    const [lookupsFailed, setLookupsFailed] = useState(false);
 
     const isInitialMount        = useRef(true);
     const prevSearchTerm        = useRef(searchTerm);
@@ -150,21 +104,24 @@ export function ProjectsListContainer({
         onSearchTermChangeRef.current = onSearchTermChange;
     }, [onSearchTermChange]);
 
-    // ── Fetch lookups once ───────────────────────────────────────────
     useEffect(() => {
         let cancelled = false;
 
         fetch('/api/projectsList/lookups')
             .then((r) => r.json())
             .then((data) => {
-                if (!cancelled && !data.error) setLookups(data);
+                if (cancelled) return;
+                if (data.error) setLookupsFailed(true);
+                else setLookups(data);
             })
-            .catch(console.error);
+            .catch((err) => {
+                console.error(err);
+                if (!cancelled) setLookupsFailed(true);
+            });
 
         return () => { cancelled = true; };
     }, []);
 
-    // ── Sync external searchTerm prop → local input ──────────────────
     useEffect(() => {
         if (searchTerm === prevSearchTerm.current) return;
         prevSearchTerm.current = searchTerm;
@@ -173,7 +130,7 @@ export function ProjectsListContainer({
         return () => window.cancelAnimationFrame(frame);
     }, [searchTerm]);
 
-    // ── Debounced search ─────────────────────────────────────────────
+
     useEffect(() => {
         const timer = setTimeout(() => {
             setSearchKeyword(inputValue);
@@ -183,7 +140,6 @@ export function ProjectsListContainer({
         return () => clearTimeout(timer);
     }, [inputValue]);
 
-    // ── Sync state → URL (skip first render) ────────────────────────
     useEffect(() => {
         if (isInitialMount.current) {
             isInitialMount.current = false;
@@ -196,8 +152,7 @@ export function ProjectsListContainer({
 
         if (searchKeyword.trim()) params.set('search', searchKeyword.trim());
 
-        const fp = filtersToParams(filters);
-        for (const [key, value] of Object.entries(fp)) params.set(key, value);
+        for (const [key, value] of filtersToParams(filters)) params.append(key, value);
 
         const queryString = params.toString();
         const nextUrl    = queryString ? `${pathname}?${queryString}` : pathname;
@@ -208,7 +163,6 @@ export function ProjectsListContainer({
         }
     }, [searchKeyword, filters, pathname, router]);
 
-    // ── Fetch helper ─────────────────────────────────────────────────
     const fetchProjects = useCallback(
         async (page: number, search: string, f: FilterValues) => {
             const res = await fetch(
@@ -219,7 +173,6 @@ export function ProjectsListContainer({
         [inactiveScopeAdminId, sortParam, activeLimit],
     );
 
-    // ── Fetch projects ───────────────────────────────────────────────
     useEffect(() => {
         let cancelled = false;
 
@@ -234,8 +187,6 @@ export function ProjectsListContainer({
                         setProjects(data.projects);
 
                         if (sortParam) {
-                            // Quick-glance views: show exactly what came back
-                            // (≤ 25), no further pagination.
                             setTotalPages(1);
                             setTotalCount(data.projects.length);
                         } else {
@@ -256,7 +207,6 @@ export function ProjectsListContainer({
         };
     }, [currentPage, searchKeyword, filters, fetchProjects, sortParam]);
 
-    // ── Reset to page 1 on filter/search/category/view change ───────
     useEffect(() => {
         const frame = window.requestAnimationFrame(() => setCurrentPage(1));
         return () => window.cancelAnimationFrame(frame);
@@ -267,14 +217,18 @@ export function ProjectsListContainer({
         [searchKeyword, filters, sortParam, activeLimit, inactiveScopeAdminId],
     );
 
-    const handleRemoveFilter = (key: keyof FilterValues) => {
-        setFilters((prev) => ({
-            ...prev,
-            [key]: typeof prev[key] === 'boolean' ? false : '',
-        }));
+    const handleRemoveFilter = (key: keyof FilterValues, value?: string) => {
+        setFilters((prev) => {
+            const current = prev[key];
+            return {
+                ...prev,
+                [key]: Array.isArray(current)
+                    ? current.filter((v) => v !== value)
+                    : typeof current === 'boolean' ? false : '',
+            };
+        });
     };
 
-    // ── Toolbar ──────────────────────────────────────────────────────
     const toolbar = (
         <>
             <div className="relative flex-1">
@@ -291,6 +245,10 @@ export function ProjectsListContainer({
             <ProjectFilters
                 filters={filters}
                 onFiltersChange={setFilters}
+                lookups={lookups}
+                lookupsFailed={lookupsFailed}
+                resultCount={totalCount}
+                loadingResults={loading}
                 canViewInactive={canViewInactive}
             />
 
@@ -298,7 +256,6 @@ export function ProjectsListContainer({
         </>
     );
 
-    // ── Filter pills ─────────────────────────────────────────────────
     const filterPills = (
         <FilterPills
             filters={filters}
@@ -308,7 +265,6 @@ export function ProjectsListContainer({
         />
     );
 
-    // ── Inactive banner ──────────────────────────────────────────────
     const inactiveBanner = filters.inactiveFilter ? (
         <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <EyeOff className="h-4 w-4 shrink-0 text-amber-600" />
