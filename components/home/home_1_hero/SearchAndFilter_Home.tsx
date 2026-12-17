@@ -14,11 +14,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
     defaultFilters,
     filtersToParams,
-} from '@/components/projects_page/projectsList/ProjectsList_Filters';
+} from '@/components/projects_page/projectsList/ProjectsList_SingleFilters';
 import type {
     FilterValues,
     LookupData,
-} from '@/components/projects_page/projectsList/ProjectsList_Filters';
+} from '@/components/projects_page/projectsList/ProjectsList_SingleFilters';
 
 type IdName = { id: number | string; name: string };
 
