@@ -21,7 +21,8 @@ import { fmtC, fmtS, fmtPct2 } from '../shared/format';
 // ─── Small helpers ────────────────────────────────────────────────────
 
 const qLabel = (q: PublicFinanceQuarter) => `Q${q.reportingQuarter} ${q.reportingYear}`;
-const qShort = (q: PublicFinanceQuarter) => `Q${q.reportingQuarter} ’${String(q.reportingYear).slice(2)}`;
+// Absolute quarter number, so distances on the chart reflect real time.
+const qIndex = (q: PublicFinanceQuarter) => q.reportingYear * 4 + (q.reportingQuarter - 1);
 
 function DeltaBadge({ curr, prev }: { curr: number | null; prev: number | null }) {
     if (curr == null || prev == null) return null;
@@ -76,7 +77,12 @@ function FundingJourneyChart({ quarters }: { quarters: PublicFinanceQuarter[] })
         return niceScale(m);
     }, [quarters]);
 
-    const x = (i: number) => ML + (i / (n - 1)) * (W - ML - MR);
+    // True time scale: points are placed by calendar quarter, not by their
+    // position in the list, so gaps between records show at their real width.
+    const t0 = qIndex(quarters[0]);
+    const span = Math.max(1, qIndex(quarters[n - 1]) - t0);
+    const xAt = (t: number) => ML + ((t - t0) / span) * (W - ML - MR);
+    const x = (i: number) => xAt(qIndex(quarters[i]));
     const y = (v: number) => MT + (1 - v / maxVal) * (H - MT - MB);
 
     const line = (get: (q: PublicFinanceQuarter) => number | null) => {
@@ -122,9 +128,22 @@ function FundingJourneyChart({ quarters }: { quarters: PublicFinanceQuarter[] })
     const expendedLine = line((q) => q.expendedToDate);
     const expendedArea = area((q) => q.expendedToDate);
 
-    const labelEvery = Math.max(1, Math.ceil(n / 8));
-    // Always label the first and last quarters; thin the middle.
-    const showXLabel = (i: number) => i === 0 || i === n - 1 || (n - 1 - i) % labelEvery === 0;
+    // Every calendar quarter gets a slot on the axis, with or without a record.
+    const slotW = (W - ML - MR) / span;
+    const axisQuarters = Array.from({ length: span + 1 }, (_, k) => t0 + k);
+    const recorded = new Set(quarters.map(qIndex));
+    const hoverT = hover != null ? qIndex(quarters[hover]) : null;
+    // "Q4" when it fits, just "4" on long timelines, ticks only beyond that.
+    const quarterText = (t: number) => {
+        const qn = (t % 4) + 1;
+        return slotW >= 17 ? `Q${qn}` : slotW >= 8 ? `${qn}` : '';
+    };
+    // Second axis row: each year centered under its own quarters.
+    const axisYears = [...new Set(axisQuarters.map((t) => Math.floor(t / 4)))].map((yr) => ({
+        yr,
+        mid: (xAt(Math.max(t0, yr * 4)) + xAt(Math.min(t0 + span, yr * 4 + 3))) / 2,
+    }));
+
     const hovered = hover != null ? quarters[hover] : null;
     // Keep the tooltip inside the card near the edges.
     // const tooltipPct = hover != null ? Math.min(84, Math.max(14, (x(hover) / W) * 100)) : 0;
@@ -234,7 +253,28 @@ function FundingJourneyChart({ quarters }: { quarters: PublicFinanceQuarter[] })
                                  transition={{ ...drawIn, delay: 0.7 }} />
                 )}
 
-                {/* dots on expended + x labels */}
+                {/* x axis — every quarter at equal width; quarters without a record are lighter */}
+                <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3, duration: 0.5 }}>
+                    {axisQuarters.map((t) => (
+                        <g key={`q-${t}`}>
+                            <line x1={xAt(t)} x2={xAt(t)} y1={H - MB} y2={H - MB + 4}
+                                  stroke={recorded.has(t) ? '#94a3b8' : '#cbd5e1'} strokeWidth="1" />
+                            <text x={xAt(t)} y={H - MB + 14} textAnchor="middle" fontSize="8.5"
+                                  fill={hoverT === t ? '#0f172a' : recorded.has(t) ? '#64748b' : '#b6c2d1'}
+                                  fontWeight={hoverT === t ? 700 : 400}>
+                                {quarterText(t)}
+                            </text>
+                        </g>
+                    ))}
+                    {axisYears.map(({ yr, mid }) => (
+                        <text key={`y-${yr}`} x={mid} y={H - MB + 27} textAnchor="middle"
+                              fontSize="10" fontWeight={600} fill="#64748b">
+                            {slotW >= 12 ? yr : `’${String(yr).slice(2)}`}
+                        </text>
+                    ))}
+                </motion.g>
+
+                {/* dots on expended */}
                 {quarters.map((q, i) => (
                     <g key={i}>
                         {q.expendedToDate != null && (
@@ -244,15 +284,6 @@ function FundingJourneyChart({ quarters }: { quarters: PublicFinanceQuarter[] })
                                            initial={{ scale: 0, opacity: 0 }}
                                            animate={{ scale: 1, opacity: 1 }}
                                            transition={{ delay: 1.2 + i * 0.07, type: 'spring', stiffness: 400, damping: 20 }} />
-                        )}
-                        {showXLabel(i) && (
-                            <motion.text x={x(i)} y={H - MB + 16} textAnchor="middle" fontSize="10"
-                                         fill={hover === i ? '#0f172a' : '#94a3b8'}
-                                         fontWeight={hover === i ? 700 : 400}
-                                         initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                                         transition={{ delay: 0.3 + i * 0.04 }}>
-                                {qShort(q)}
-                            </motion.text>
                         )}
                     </g>
                 ))}
