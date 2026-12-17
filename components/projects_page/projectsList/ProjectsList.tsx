@@ -5,6 +5,8 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ProjectCard } from './ProjectCard';
+import { ProjectSort } from './ProjectsList_Sort';
+import type { OrderBy } from './ProjectsList_Sort';
 
 export type Project = {
     id: string | number;
@@ -19,9 +21,12 @@ export type Project = {
     imageKey?: string;
     programAdminId?: number | null;
     INVESTMENT_PROGRAM_PERIOD_PERIOD_ID?: number | string | null;
+    startDate?: string | null;
+    endDate?: string | null;
 };
 
-// ─── Pagination ───────────────────────────────────────────────────────
+export type CardDate = 'start' | 'end';
+
 interface PaginationProps {
     currentPage: number;
     totalPages: number;
@@ -44,7 +49,7 @@ function Pagination({
     const startIndex = (currentPage - 1) * itemsPerPage + 1;
     const endIndex   = Math.min(currentPage * itemsPerPage, totalCount);
 
-    // Build page number window: always show first, last, current ± 1, with ellipsis
+
     function getPageNumbers(): (number | '…')[] {
         if (totalPages <= 7) {
             return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -176,6 +181,10 @@ interface ProjectsListProps {
     filterPills?: React.ReactNode;
     /** The signed-in user's custom:organization from Cognito session */
     userOrganization?: string | null;
+    /** Set by the "Recently" views, and when sorting by a date */
+    cardDate?: CardDate;
+    orderBy: OrderBy;
+    onOrderByChange: (orderBy: OrderBy) => void;
 }
 
 export function ProjectsList({
@@ -191,6 +200,9 @@ export function ProjectsList({
                                  toolbar,
                                  filterPills,
                                  userOrganization,
+                                 cardDate,
+                                 orderBy,
+                                 onOrderByChange,
                              }: ProjectsListProps) {
     return (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -232,12 +244,13 @@ export function ProjectsList({
                 {filterPills}
             </AnimatePresence>
 
-            {/* Count */}
-            <div className="flex items-center gap-4 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs">
+            {/* Count and sort */}
+            <div className="flex min-h-10 items-center justify-between gap-4 border-b border-slate-200 bg-slate-50 px-4 py-1.5 text-xs">
                 <div>
                     <span className="font-semibold text-slate-900">{totalCount.toLocaleString()}</span>
                     <span className="ml-1 text-slate-500">Projects</span>
                 </div>
+                {totalCount > 1 && <ProjectSort value={orderBy} onChange={onOrderByChange} />}
             </div>
 
             {/* Project rows */}
@@ -252,6 +265,7 @@ export function ProjectsList({
                             key={project.id}
                             project={project}
                             userOrganization={userOrganization}
+                            cardDate={cardDate}
                         />
                     ))
                 )}

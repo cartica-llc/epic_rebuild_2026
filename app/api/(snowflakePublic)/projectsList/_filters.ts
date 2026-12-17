@@ -20,9 +20,30 @@ export function getSort(sp: URLSearchParams): string {
 }
 
 export function orderByClause(sort: string): string {
-    if (sort === 'recently-added') return 'p.CREATE_DATE DESC NULLS LAST, p.PROJECT_ID DESC';
+    if (sort === 'recently-added') return 'p.PROJECT_START_DATE DESC, p.PROJECT_ID DESC';
     if (sort === 'recently-completed') return 'p.PROJECT_END_DATE DESC, p.PROJECT_ID DESC';
     return 'p.PROJECT_ID DESC';
+}
+
+// Visitor-chosen order, sent as ?orderBy=. Matches SORT_FIELDS in
+// ProjectsList_Sort.tsx. `r` is the finished list query, so these are its output
+// columns. Blank dates and amounts always go last; $0 counts as blank because
+// the cards show it as a dash.
+const ORDER_CLAUSES: Record<string, string> = {
+    'start-desc':  'r.START_DATE DESC NULLS LAST',
+    'start-asc':   'r.START_DATE ASC NULLS LAST',
+    'end-desc':    'r.END_DATE DESC NULLS LAST',
+    'end-asc':     'r.END_DATE ASC NULLS LAST',
+    'name-asc':    'LOWER(TRIM(r.PROJECT_NAME)) ASC NULLS LAST',
+    'name-desc':   'LOWER(TRIM(r.PROJECT_NAME)) DESC NULLS LAST',
+    'amount-desc': 'NULLIF(r.COMMITED_FUNDING_AMT, 0) DESC NULLS LAST',
+    'amount-asc':  'NULLIF(r.COMMITED_FUNDING_AMT, 0) ASC NULLS LAST',
+};
+
+/** Empty when the visitor hasn't chosen an order. */
+export function chosenOrderClause(sp: URLSearchParams): string {
+    const raw = sp.get('orderBy')?.trim() ?? '';
+    return Object.hasOwn(ORDER_CLAUSES, raw) ? `${ORDER_CLAUSES[raw]}, r.PROJECT_ID DESC` : '';
 }
 
 // Escapes a value for a single-quoted Snowflake string. Backslash is an escape
@@ -93,13 +114,18 @@ export function buildFilterWheres(sp: URLSearchParams, t: string, leadAlias: str
     const wheres: string[] = [];
     const sort = getSort(sp);
 
+    // ── "Recently started" scope (id is still 'recently-added') ──
+    // Active projects that have already begun. Blank start dates drop out too.
+    if (sort === 'recently-added') {
+        wheres.push("LOWER(TRIM(p.PROJECT_STATUS)) = 'active'");
+        wheres.push('p.PROJECT_START_DATE <= CURRENT_TIMESTAMP()');
+    }
+
     // ── "Recently completed" scope ──
-    // Only count a project as "completed" once it actually has a formal end
-    // date that has passed. (If there turns out to be a definitive
-    // PROJECT_STATUS value for "completed", AND it in here too — for now the
-    // date is the only unambiguous signal we have.)
+    // Closed or Ended, with an end date that has passed. Cancelled projects are
+    // left out because they stopped without finishing.
     if (sort === 'recently-completed') {
-        wheres.push('p.PROJECT_END_DATE IS NOT NULL');
+        wheres.push("LOWER(TRIM(p.PROJECT_STATUS)) IN ('closed', 'ended')");
         wheres.push('p.PROJECT_END_DATE <= CURRENT_TIMESTAMP()');
     }
 

@@ -14,14 +14,21 @@ import {
     filtersFromParams,
     filtersToParams,
 } from './ProjectsList_Filters';
+import { parseOrderBy } from './ProjectsList_Sort';
+import type { OrderBy } from './ProjectsList_Sort';
 import { ProjectExport } from './ProjectsList_Export';
 import type { FilterValues, LookupData } from './ProjectsList_Filters';
-import type { Project } from './ProjectsList';
+import type { CardDate, Project } from './ProjectsList';
 
 const ITEMS_PER_PAGE = 100;
 const SORT_VIEW_LIMIT = 25;
 const SORTABLE_PREFILTERS = new Set(['recently-added', 'recently-completed']);
-const FILTER_PARAM_KEYS = [...Object.keys(defaultFilters), 'leadCompanyId'];
+// The date each view is sorted by, shown on its cards
+const CARD_DATES: Record<string, CardDate> = {
+    'recently-added': 'start',
+    'recently-completed': 'end',
+};
+const FILTER_PARAM_KEYS = [...Object.keys(defaultFilters), 'leadCompanyId', 'orderBy'];
 
 function buildApiParams(
     page: number,
@@ -29,6 +36,7 @@ function buildApiParams(
     filters: FilterValues,
     sort: string | undefined,
     limit: number,
+    orderBy: OrderBy,
     inactiveScopeAdminId?: string | null,
 ): URLSearchParams {
     const params = new URLSearchParams({
@@ -38,6 +46,7 @@ function buildApiParams(
 
     if (search.trim()) params.set('search', search.trim());
     if (sort) params.set('sort', sort);
+    if (orderBy) params.set('orderBy', orderBy);
 
     for (const [key, value] of filtersToParams(filters)) params.append(key, value);
 
@@ -77,6 +86,19 @@ export function ProjectsListContainer({
         isProgramAdmin && !isMasterAdmin ? userOrg ?? null : null;
     const sortParam = SORTABLE_PREFILTERS.has(activePrefilter) ? activePrefilter : undefined;
     const activeLimit = sortParam ? SORT_VIEW_LIMIT : ITEMS_PER_PAGE;
+
+    const [chosenOrder, setChosenOrder] = useState(() => ({
+        view: activePrefilter,
+        value: parseOrderBy(searchParams.get('orderBy')),
+    }));
+    const orderBy: OrderBy = chosenOrder.view === activePrefilter ? chosenOrder.value : '';
+
+    const cardDate: CardDate | undefined = orderBy.startsWith('start')
+        ? 'start'
+        : orderBy.startsWith('end')
+            ? 'end'
+            : CARD_DATES[activePrefilter];
+
     const [rawFilters,     setFilters]       = useState<FilterValues>(() => filtersFromParams(searchParams));
 
     const filters = useMemo<FilterValues>(
@@ -153,6 +175,7 @@ export function ProjectsListContainer({
         if (searchKeyword.trim()) params.set('search', searchKeyword.trim());
 
         for (const [key, value] of filtersToParams(filters)) params.append(key, value);
+        if (orderBy) params.set('orderBy', orderBy);
 
         const queryString = params.toString();
         const nextUrl    = queryString ? `${pathname}?${queryString}` : pathname;
@@ -161,16 +184,16 @@ export function ProjectsListContainer({
         if (nextUrl !== currentUrl) {
             router.replace(nextUrl, { scroll: false });
         }
-    }, [searchKeyword, filters, pathname, router]);
+    }, [searchKeyword, filters, orderBy, pathname, router]);
 
     const fetchProjects = useCallback(
         async (page: number, search: string, f: FilterValues) => {
             const res = await fetch(
-                `/api/projectsList?${buildApiParams(page, search, f, sortParam, activeLimit, inactiveScopeAdminId)}`,
+                `/api/projectsList?${buildApiParams(page, search, f, sortParam, activeLimit, orderBy, inactiveScopeAdminId)}`,
             );
             return res.json();
         },
-        [inactiveScopeAdminId, sortParam, activeLimit],
+        [inactiveScopeAdminId, sortParam, activeLimit, orderBy],
     );
 
     useEffect(() => {
@@ -210,11 +233,11 @@ export function ProjectsListContainer({
     useEffect(() => {
         const frame = window.requestAnimationFrame(() => setCurrentPage(1));
         return () => window.cancelAnimationFrame(frame);
-    }, [searchKeyword, categoryFilter, filters, sortParam]);
+    }, [searchKeyword, categoryFilter, filters, sortParam, orderBy]);
 
     const buildFilterParams = useCallback(
-        () => buildApiParams(1, searchKeyword, filters, sortParam, activeLimit, inactiveScopeAdminId),
-        [searchKeyword, filters, sortParam, activeLimit, inactiveScopeAdminId],
+        () => buildApiParams(1, searchKeyword, filters, sortParam, activeLimit, orderBy, inactiveScopeAdminId),
+        [searchKeyword, filters, sortParam, activeLimit, orderBy, inactiveScopeAdminId],
     );
 
     const handleRemoveFilter = (key: keyof FilterValues, value?: string) => {
@@ -301,6 +324,9 @@ export function ProjectsListContainer({
                 toolbar={toolbar}
                 filterPills={filterPills}
                 userOrganization={session?.user?.organization ?? null}
+                cardDate={cardDate}
+                orderBy={orderBy}
+                onOrderByChange={(value) => setChosenOrder({ view: activePrefilter, value })}
             />
         </>
     );

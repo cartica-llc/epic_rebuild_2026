@@ -2,7 +2,7 @@
 
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/snowflake';
-import { RECENT_LIMIT, buildFilterWheres, getSort, orderByClause } from './_filters';
+import { RECENT_LIMIT, buildFilterWheres, chosenOrderClause, getSort, orderByClause } from './_filters';
 
 const DB     = process.env.SNOWFLAKE_DATABASE;
 const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
@@ -24,7 +24,8 @@ interface ProjectRow {
     PERSON_CONTACT_LAST_NAME: string | null;
     INVESTMENT_PROGRAM_PERIOD_PERIOD_ID: number | null;
     CREATE_DATE: string | null;
-    PROJECT_END_DATE: string | null;
+    START_DATE: string | null;
+    END_DATE: string | null;
 }
 
 interface CountRow {
@@ -99,6 +100,8 @@ function mapRow(r: ProjectRow) {
             ? `${r.PROJECT_NUMBER.toLowerCase()}/${r.PROJECT_NUMBER.toLowerCase()}_main`
             : '',
         programAdminId:    r.PROGRAM_ADMIN_ID,
+        startDate:         r.START_DATE,
+        endDate:           r.END_DATE,
         INVESTMENT_PROGRAM_PERIOD_PERIOD_ID: r.INVESTMENT_PROGRAM_PERIOD_PERIOD_ID,
     };
 }
@@ -117,8 +120,7 @@ export async function GET(request: Request) {
         const t = `${DB}.${SCHEMA}`;
         const { joinClause, whereClause } = buildQuery(searchParams);
 
-        const [rows, countRows] = (await Promise.all([
-            query(`
+        const listSql = `
                 SELECT
                     p.PROJECT_ID,
                     p.PROJECT_NUMBER,
@@ -129,7 +131,8 @@ export async function GET(request: Request) {
                     p.PERSON_CONTACT_LAST_NAME,
                     p.INVESTMENT_PROGRAM_PERIOD_PERIOD_ID,
                     p.CREATE_DATE,
-                    p.PROJECT_END_DATE,
+                    TO_CHAR(p.PROJECT_START_DATE, 'YYYY-MM-DD') AS START_DATE,
+                    TO_CHAR(p.PROJECT_END_DATE, 'YYYY-MM-DD') AS END_DATE,
                     c.COMPANY_NAME,
                     fd.COMMITED_FUNDING_AMT,
                     LISTAGG(DISTINCT ia.INVESTMENT_AREA_NAME, ', ')
@@ -149,12 +152,25 @@ export async function GET(request: Request) {
                     p.PERSON_CONTACT_LAST_NAME,
                     p.INVESTMENT_PROGRAM_PERIOD_PERIOD_ID,
                     p.CREATE_DATE,
+                    p.PROJECT_START_DATE,
                     p.PROJECT_END_DATE,
                     c.COMPANY_NAME,
-                    fd.COMMITED_FUNDING_AMT
-                ORDER BY ${orderByClause(sort)}
-                LIMIT ${limit} OFFSET ${offset}
-            `),
+                    fd.COMMITED_FUNDING_AMT`;
+
+        const defaultOrder = `ORDER BY ${orderByClause(sort)}`;
+        const pageClause = `LIMIT ${limit} OFFSET ${offset}`;
+        const chosenOrder = chosenOrderClause(searchParams);
+
+        let pagedSql = `${listSql} ${defaultOrder} ${pageClause}`;
+        if (chosenOrder) {
+
+            pagedSql = sort
+                ? `SELECT * FROM (${pagedSql}) r ORDER BY ${chosenOrder}`
+                : `SELECT * FROM (${listSql}) r ORDER BY ${chosenOrder} ${pageClause}`;
+        }
+
+        const [rows, countRows] = (await Promise.all([
+            query(pagedSql),
             query(`
                 SELECT COUNT(DISTINCT p.PROJECT_ID) AS TOTAL
                 FROM ${t}.PROJECT p

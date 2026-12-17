@@ -24,8 +24,8 @@ const projectListingQueries: PrefilterQuery[] = [
     },
     {
         id: 'recently-added',
-        label: 'Recently added',
-        description: 'Newest projects in the database',
+        label: 'Recently started',
+        description: 'Active projects with the newest start dates',
     },
     {
         id: 'recently-completed',

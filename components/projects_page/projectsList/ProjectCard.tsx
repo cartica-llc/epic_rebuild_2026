@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AreaChartIcon, Pencil } from 'lucide-react';
+import { AreaChartIcon, CalendarDays, Pencil } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
-import type { Project } from './ProjectsList';
+import type { CardDate, Project } from './ProjectsList';
 import { ProjectThumbnail } from './ProjectThumbnail';
 import { canEditProject } from '@/lib/permissions';
 
@@ -40,9 +40,7 @@ const PERIOD_LABELS: Record<number, string> = {
     4: 'EPIC 4',
 };
 
-// Gradient backdrop — only used behind an actual photo (it's what the mask
-// below blends into). Rows with no image skip this and fall back to the
-// plain `bg-slate-100` on the container instead.
+
 const CARD_BG_STYLE = {
     background:
         'linear-gradient(99deg, #f8fafc, rgb(214, 222, 233) 59.24%, #d5dee9)',
@@ -77,17 +75,34 @@ function getPeriodLabel(periodId?: string | number | null) {
     return PERIOD_LABELS[numericPeriod] ?? null;
 }
 
+function formatDate(value?: string | null) {
+    const date = new Date(`${value}T00:00:00Z`);
+    if (!value || Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+    });
+}
+
+function getDateLabel(kind: CardDate, value?: string | null) {
+    const date = formatDate(value);
+    if (!value || !date) return null;
+    const isFuture = value > new Date().toISOString().slice(0, 10);
+    if (kind === 'start') return `${isFuture ? 'Starts' : 'Started'} ${date}`;
+    return `${isFuture ? 'Ends' : 'Ended'} ${date}`;
+}
+
 interface ProjectCardProps {
     project: Project;
     userOrganization?: string | null;
+    cardDate?: CardDate;
 }
 
-export function ProjectCard({ project, userOrganization }: ProjectCardProps) {
+export function ProjectCard({ project, userOrganization, cardDate }: ProjectCardProps) {
     const router = useRouter();
     const [isAmountHovered, setIsAmountHovered] = useState(false);
-
-    // Start plain/minimal — no gradient guess-and-correct flash. Only flips
-    // true once ProjectThumbnail confirms a real image actually resolved.
     const [hasImage, setHasImage] = useState(false);
 
     const canEdit = canEditProject(userOrganization, project.programAdminId);
@@ -101,6 +116,9 @@ export function ProjectCard({ project, userOrganization }: ProjectCardProps) {
     const projectLead = project.projectLead || '—';
     const organizationShort = project.organizationShort || '—';
     const investmentArea = project.investmentArea || 'No investment area';
+    const dateLabel = cardDate
+        ? getDateLabel(cardDate, cardDate === 'start' ? project.startDate : project.endDate)
+        : null;
     const committedDisplay = formatAmount(project.committed);
 
     const handleOpenProject = () => {
@@ -137,6 +155,13 @@ export function ProjectCard({ project, userOrganization }: ProjectCardProps) {
                         {investmentProgramPeriod && (
                             <span className="shrink-0 rounded-full bg-sky-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700">
                                 {investmentProgramPeriod}
+                            </span>
+                        )}
+
+                        {dateLabel && (
+                            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-700">
+                                <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                {dateLabel}
                             </span>
                         )}
                     </div>
