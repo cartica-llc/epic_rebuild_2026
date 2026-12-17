@@ -22,7 +22,6 @@ interface CompletedProjectRow {
     PROJECT_NAME: string | null;
     PROJECT_STATUS: string | null;
     SUMMARY_PROJECT_DESCRIPTION: string | null;
-    MODIFIED_DATE: string | null;
     PROJECT_END_DATE: string | null;
     COMMITED_FUNDING_AMT: number | null;
     PROGRAM_ADMIN_ID: number | null;
@@ -46,7 +45,7 @@ function formatDate(d: string | null): string {
     if (!d) return '';
     const date = new Date(d);
     if (isNaN(date.getTime())) return '';
-    return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
 async function signKey(key: string): Promise<string> {
@@ -101,7 +100,7 @@ function mapRow(r: CompletedProjectRow) {
         name:              r.PROJECT_NAME ?? '',
         description:       r.SUMMARY_PROJECT_DESCRIPTION ?? '',
         amount:            formatCurrency(r.COMMITED_FUNDING_AMT),
-        completionDate:    formatDate(r.PROJECT_END_DATE ?? r.MODIFIED_DATE),
+        completionDate:    formatDate(r.PROJECT_END_DATE),
         organizationShort: ADMIN_MAP[r.PROGRAM_ADMIN_ID ?? -1] ?? '',
     };
 }
@@ -110,13 +109,14 @@ const getRecentCompletedData = unstable_cache(
     async (limit: number) => {
         const t = `${DB}.${SCHEMA}`;
 
+        // Same rules as "Recently completed" on the Projects page, so both agree.
+        // Keep in step with buildFilterWheres in projectsList/_filters.ts.
         const rows = (await query(`
             SELECT
                 p.PROJECT_ID,
                 p.PROJECT_NUMBER,
                 p.PROJECT_NAME,
                 p.PROJECT_STATUS,
-                p.MODIFIED_DATE,
                 p.PROJECT_END_DATE,
                 p.PROGRAM_ADMIN_PROGRAM_ADMIN_ID AS PROGRAM_ADMIN_ID,
                 pd.SUMMARY_PROJECT_DESCRIPTION,
@@ -127,8 +127,9 @@ const getRecentCompletedData = unstable_cache(
             LEFT JOIN ${t}.FINANCE_DETAIL fd
                 ON p.FINANCE_DETAIL_FINANCE_DETAIL_ID = fd.FINANCE_DETAIL_ID
             WHERE COALESCE(p.IS_ACTIVE, 1) = 1
-              AND LOWER(TRIM(p.PROJECT_STATUS)) IN ('closed', 'complete', 'completed')
-            ORDER BY COALESCE(p.PROJECT_END_DATE, p.MODIFIED_DATE) DESC NULLS LAST
+              AND LOWER(TRIM(p.PROJECT_STATUS)) IN ('closed', 'ended')
+              AND p.PROJECT_END_DATE <= CURRENT_TIMESTAMP()
+            ORDER BY p.PROJECT_END_DATE DESC, p.PROJECT_ID DESC
             LIMIT ${limit}
         `)) as unknown as CompletedProjectRow[];
 
