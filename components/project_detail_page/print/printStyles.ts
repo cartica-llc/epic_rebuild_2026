@@ -1,7 +1,13 @@
 // components/project_detail_page/print/printStyles.ts
+//
+
 
 export const PRINT_STYLES = `
-html, body { margin: 0; padding: 0; background: #e2e8f0; overflow-x: hidden; }
+html, body { margin: 0; padding: 0; background: #e2e8f0; }
+
+@media screen {
+    html, body { overflow-x: hidden; }
+}
 
 #project-print-root {
     --pv-ink: #0f172a;
@@ -139,10 +145,13 @@ html, body { margin: 0; padding: 0; background: #e2e8f0; overflow-x: hidden; }
 .pv-end { height: 8pt; }
 
 @media print {
-    html, body { background: #fff; }
-    .pv-pages { padding: 0; }
+    html, body { width: 8.5in; overflow: visible; background: #fff; }
+    .pv-pages { width: 8.5in; padding: 0; }
     .pv-measure { display: none; }
-    .pv-page { margin: 0; transform: none; box-shadow: none; break-after: page; }
+    /* 2px short of 11in so rounding can't spill a sliver onto an extra sheet. */
+    .pv-page {
+        height: calc(11in - 2px); margin: 0; transform: none; box-shadow: none; break-after: page;
+    }
     .pv-page:last-child { break-after: auto; }
 }
 
