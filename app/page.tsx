@@ -28,7 +28,8 @@ export default function Home() {
                         <ProjectsMapWithParallax/>
                     </section>
 
-                    <section className="px-6 w-full max-w-7xl mx-auto">
+                    {/* full width: the wires start at the page edge; the header keeps max-w-7xl inside the component */}
+                    <section className="w-full">
                         <InvestmentAreas/>
                     </section>
 
