@@ -22,13 +22,16 @@ import { HeroQuickActions } from './HeroQuickActions';
 const SCENE_HEIGHT = 'clamp(360px, 40vw, 740px)';
 const POP_AT = 0.3;
 const RETURN_AT = 0.25;
+const PHONE_MAX_WIDTH = 767;
+const PHONE_POP_AT = 0.4;
+const PHONE_RETURN_AT = 0.5;
 const RISE_SECONDS = 0.8;
 const DIM = 0.45;
 const CARD_RADIUS = 28;
 const OVERLAP = 48;
 const CARD_PADDING = 40;
 
-type Metrics = { top: number; height: number; vh: number };
+type Metrics = { top: number; height: number; vh: number; phone: boolean };
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
@@ -55,7 +58,7 @@ export function Hero_V2() {
     const runwayRef = useRef<HTMLDivElement | null>(null);
     const dimRef = useRef<HTMLDivElement | null>(null);
     const capRef = useRef<HTMLDivElement | null>(null);
-    const metrics = useMotionValue<Metrics>({ top: 0, height: 0, vh: 0 });
+    const metrics = useMotionValue<Metrics>({ top: 0, height: 0, vh: 0, phone: false });
     const reduce = useReducedMotion();
     const [, animate] = useAnimate();
 
@@ -65,11 +68,18 @@ export function Hero_V2() {
         if (!section || !wrapper) return;
 
         const measure = () => {
-            wrapper.style.setProperty('--hero-height', `${section.offsetHeight}px`);
+            const height = section.offsetHeight;
+            const vh = window.innerHeight;
+            const phone = window.innerWidth <= PHONE_MAX_WIDTH && height > vh;
+            wrapper.style.setProperty(
+                '--hero-pin',
+                phone ? '-9999px' : `min(0px, calc(100svh - ${height}px))`,
+            );
             metrics.set({
                 top: wrapper.getBoundingClientRect().top + window.scrollY,
-                height: section.offsetHeight,
-                vh: window.innerHeight,
+                height,
+                vh,
+                phone,
             });
         };
 
@@ -102,7 +112,6 @@ export function Hero_V2() {
         Object.assign(card.style, {
             position: 'relative',
             zIndex: '1',
-
             marginTop: `calc(${margin}px - 100vh)`,
             paddingTop: `${(parseFloat(cardCss.paddingTop) || 0) + CARD_PADDING}px`,
             backgroundColor: '#ffffff',
@@ -121,17 +130,17 @@ export function Hero_V2() {
         }
 
         const getMarks = () => {
-            const { top, height, vh } = metrics.get();
+            const { top, height, vh, phone } = metrics.get();
             const cardTop = Math.ceil(top + height - OVERLAP);
             const hidden = Math.max(0, height - vh);
             return {
                 vh,
                 cardTop,
                 heroEnd: top + hidden,
-
-                popAt: top + Math.max(height * POP_AT, hidden, height - OVERLAP - vh * 0.85),
-
-                returnAt: hidden > vh / 2 ? top + hidden : cardTop - vh * RETURN_AT,
+                popAt: phone
+                    ? top + hidden + vh * PHONE_POP_AT
+                    : top + Math.max(height * POP_AT, hidden, height - OVERLAP - vh * 0.85),
+                returnAt: phone ? top + hidden * PHONE_RETURN_AT : cardTop - vh * RETURN_AT,
             };
         };
 
@@ -285,7 +294,11 @@ export function Hero_V2() {
             const { cardTop, popAt } = getMarks();
             const y = window.scrollY;
             if (!raised && y >= cardTop - 1) rest(true);
-            else if (raised && y < popAt - 40) rest(false);
+            else if (raised && y < popAt - 40) {
+                const shade = Number(getComputedStyle(dim).opacity);
+                rest(false);
+                running = [animate(dim, { opacity: [shade, 0] }, { duration: 0.3 })];
+            }
         };
 
         const onScroll = () => {
@@ -417,7 +430,7 @@ export function Hero_V2() {
                     ref={sectionRef}
                     className="sticky w-full overflow-hidden bg-white pt-2 lg:h-dvh"
                     style={{
-                        top: 'min(0px, calc(100svh - var(--hero-height, 100svh)))',
+                        top: 'var(--hero-pin, 0px)',
                     }}
                 >
                     <div className="pointer-events-none absolute inset-0 z-0 hidden md:block">
@@ -432,7 +445,7 @@ export function Hero_V2() {
                         aria-hidden="true"
                     />
                     <div
-                        className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-20 sm:px-6 md:pb-[calc(var(--scene)*0.45)] lg:px-8 lg:pt-16"
+                        className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-28 sm:px-6 md:pb-[calc(var(--scene)*0.45)] lg:px-8 lg:pt-16"
                         style={{ '--scene': SCENE_HEIGHT } as CSSProperties}
                     >
                         <motion.div style={{ y: headlineY, opacity: headlineOpacity }}>
