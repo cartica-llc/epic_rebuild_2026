@@ -138,7 +138,7 @@ export async function stampPageNumbers(
         }
     };
 
-    // Modern location: /Catalog /Names /Dests  (a name tree).
+    // Modern locations: /Catalog /Names /Dests  (a name tree).
     const namesRoot = doc.catalog.get(PDFName.of("Names"));
 
     if (namesRoot) {
@@ -150,7 +150,7 @@ export async function stampPageNumbers(
         }
     }
 
-    // Legacy location: /Catalog /Dests  (a plain name -> dest dict).
+    // Legacy locations: /Catalog /Dests  (a plain name -> dest dict).
     const legacyDests = doc.catalog.get(PDFName.of("Dests"));
 
     if (legacyDests) {

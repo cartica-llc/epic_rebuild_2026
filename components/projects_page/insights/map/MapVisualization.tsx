@@ -420,7 +420,7 @@ export function MapVisualization({
                         <p className="text-xs text-slate-300">
                             {dacliFilterActive
                                 ? 'No DAC / LI projects match the current filters'
-                                : 'No projects with location data match the current filters'}
+                                : 'No projects with locations data match the current filters'}
                         </p>
                     </div>
                 )}

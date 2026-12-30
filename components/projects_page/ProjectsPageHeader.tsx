@@ -42,7 +42,7 @@ const HEADER_CONTENT: Record<string, HeaderContent> = {
         title: 'Project Map',
         eyebrow: 'Geography View',
         description:
-            'Explore projects by location and see funding distribution across regions.',
+            'Explore projects by locations and see funding distribution across regions.',
         icon: MapIcon,
     },
 };

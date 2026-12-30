@@ -1,7 +1,4 @@
-// import {Hero} from '@/components/home/home_1_hero/Hero';
-// import {ProgramIntro} from '@/components/home/home_2_intro/ProgramIntro';
-//
-// import {QuickActionButtons} from '@/components/home/QuickActionButtons';
+//app/page.tsx
 import {RecentlyCompletedProjects} from '@/components/home/RecentlyCompletedProjects';
 import {ProjectsMapWithParallax} from '@/components/home/ProjectsMapWithParallax';
 import {InvestmentAreas} from '@/components/home/InvestmentAreas';
@@ -28,7 +25,6 @@ export default function Home() {
                         <ProjectsMapWithParallax/>
                     </section>
 
-                    {/* full width: the wires start at the page edge; the header keeps max-w-7xl inside the component */}
                     <section className="w-full">
                         <InvestmentAreas/>
                     </section>

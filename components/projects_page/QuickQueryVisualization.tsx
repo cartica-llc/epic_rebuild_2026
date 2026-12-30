@@ -69,7 +69,7 @@ const HEADER_INFO: Record<string, { title: string; description: string }> = {
     },
     map: {
         title: 'Project Map',
-        description: 'Explore projects by location and see funding distribution across regions.',
+        description: 'Explore projects by locations and see funding distribution across regions.',
     },
 };
 

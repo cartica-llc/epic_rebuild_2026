@@ -4,7 +4,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal, X, Check, ChevronDown, Loader2, Minus, Plus, Search } from 'lucide-react';
+import { SlidersHorizontal, X, Check, ChevronDown, Loader2, MapPin, Minus, Plus, Search } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
 type LookupOption = { id: number; name: string; count?: number };
@@ -47,6 +47,8 @@ export interface FilterValues {
     projectLength: string[];
     activeFrom: string;
     activeTo: string;
+    near: string;
+    radius: string;
     contractMin: string;
     contractMax: string;
     disadvantaged: boolean;
@@ -76,6 +78,8 @@ export const defaultFilters: FilterValues = {
     projectLength: [],
     activeFrom: '',
     activeTo: '',
+    near: '',
+    radius: '',
     contractMin: '',
     contractMax: '',
     disadvantaged: false,
@@ -119,7 +123,22 @@ const PROJECT_LENGTHS = [
     { value: 'long', label: 'Over 4 years' },
 ];
 
-type Option = { value: string; label: string; count?: number };
+export const RADIUS_MILES = ['10', '25', '50', '100'] as const;
+export const DEFAULT_RADIUS = '25';
+
+export function normalizeNear(raw: string | null | undefined): string {
+    const m = /^(zip|place):([\d-]{5,10})$/.exec(raw?.trim() ?? '');
+    if (!m) return '';
+    const digits = m[2].replace(/-/g, '');
+    if (m[1] === 'zip') return /^\d{5}(\d{4})?$/.test(digits) ? `zip:${digits.slice(0, 5)}` : '';
+    return /^\d{7}$/.test(digits) ? `place:${digits}` : '';
+}
+
+const radiusOf = (f: FilterValues) => f.radius || DEFAULT_RADIUS;
+
+type Option = { value: string; label: string; count?: number; rank?: number };
+
+type LiveCounts = { total: number; counts: Record<string, Record<string, number>>; runningByYear: Record<string, number> };
 
 const MULTI_FILTERS: { key: MultiKey; label: string; options: (l: LookupData) => Option[] }[] = [
     { key: 'investmentAreaId',   label: 'Investment area',         options: (l) => toOptions(l.investmentAreas) },
@@ -167,7 +186,7 @@ function multiFilter(key: MultiKey) {
 }
 
 export function countActiveFilters(f: FilterValues): number {
-    const { organizationRole: _roles, ...rest } = f;
+    const { organizationRole: _roles, radius: _radius, ...rest } = f;
     return Object.values(rest).reduce<number>((n, v) => n + (Array.isArray(v) ? v.length : v ? 1 : 0), 0);
 }
 
@@ -182,6 +201,7 @@ export function filtersToParams(f: FilterValues): [string, string][] {
     if (f.contractMax) p.push(['contractMax', f.contractMax]);
     if (f.activeFrom) p.push(['activeFrom', f.activeFrom]);
     if (f.activeTo) p.push(['activeTo', f.activeTo]);
+    if (f.near) p.push(['near', f.near], ['radius', radiusOf(f)]);
     for (const key of FLAG_KEYS) if (f[key]) p.push([key, '1']);
     if (f.inactiveFilter) p.push(['inactiveFilter', f.inactiveFilter]);
     return p;
@@ -202,6 +222,8 @@ export function filtersFromParams(sp: URLSearchParams): FilterValues {
         contractMax: sp.get('contractMax') ?? '',
         activeFrom: year('activeFrom'),
         activeTo: year('activeTo'),
+        near: normalizeNear(sp.get('near')),
+        radius: (RADIUS_MILES as readonly string[]).includes(sp.get('radius') ?? '') ? sp.get('radius')! : '',
         inactiveFilter: sp.get('inactiveFilter') ?? '',
     };
     for (const { key } of MULTI_FILTERS) f[key] = list(key);
@@ -217,8 +239,18 @@ export function filtersFromParams(sp: URLSearchParams): FilterValues {
 
 type ActiveFilter = { key: keyof FilterValues; id?: string; label: string; value: string };
 
-export function getActiveFilterLabels(f: FilterValues, lookups: LookupData | null): ActiveFilter[] {
+/** null = the location in the link wasn't recognized; undefined = still loading */
+export type NearLabel = string | null | undefined;
+
+export function getActiveFilterLabels(f: FilterValues, lookups: LookupData | null, nearLabel?: NearLabel): ActiveFilter[] {
     const items: ActiveFilter[] = [];
+    if (f.near) {
+        items.push({
+            key: 'near',
+            label: 'Location',
+            value: nearLabel === null ? 'Not recognized' : `Within ${radiusOf(f)} mi of ${nearLabel ?? '…'}`,
+        });
+    }
     const roles = ORGANIZATION_ROLES.filter((r) => f.organizationRole.includes(r.value)).map((r) => r.label);
     for (const { key, label: baseLabel, options } of MULTI_FILTERS) {
         if (!f[key].length) continue;
@@ -303,7 +335,7 @@ function ShareRow({
 }
 
 function ShareList({ label, options: unsorted, selected, onChange, showCounts }: MultiProps) {
-    const options = showCounts ? [...unsorted].sort((a, b) => (b.count ?? 0) - (a.count ?? 0)) : unsorted;
+    const options = showCounts ? [...unsorted].sort((a, b) => (b.rank ?? b.count ?? 0) - (a.rank ?? a.count ?? 0)) : unsorted;
     const [showAll, setShowAll] = useState(false);
     const max = Math.max(0, ...options.map((o) => o.count ?? 0));
     const canCollapse = options.length > LIST_PREVIEW + 2;
@@ -377,7 +409,7 @@ function SearchPicker({ label, options, selected, onChange, showCounts, bare, no
     const matches = words.length
         ? options.filter((o) => words.every((w) => o.label.toLowerCase().includes(w)))
         : showCounts
-            ? [...options].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
+            ? [...options].sort((a, b) => (b.rank ?? b.count ?? 0) - (a.rank ?? a.count ?? 0))
             : options;
     const visible = matches.slice(0, words.length ? SEARCH_MAX : SEARCH_PREVIEW);
     const max = Math.max(0, ...options.map((o) => o.count ?? 0));
@@ -457,6 +489,200 @@ function SearchPicker({ label, options, selected, onChange, showCounts, bare, no
     );
 }
 
+
+// ─── City or ZIP code ────────────────────────────────────────────────
+type LocationResult = { code: string; label: string; detail: string };
+const LOCATION_DEBOUNCE_MS = 250;
+
+function LocationPicker({
+                            near, nearLabel, radius, onPick, onRadius, onClear,
+                        }: {
+    near: string;
+    nearLabel: NearLabel;
+    radius: string;
+    onPick: (code: string, label: string) => void;
+    onRadius: (radius: string) => void;
+    onClear: () => void;
+}) {
+    const [term, setTerm] = useState('');
+    const [open, setOpen] = useState(false);
+    const [results, setResults] = useState<LocationResult[]>([]);
+    const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
+    const [active, setActive] = useState(-1);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const listId = 'near-location-options';
+
+    const trimmed = term.trim();
+
+    useEffect(() => {
+        if (trimmed.length < 2) return;
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            setStatus('loading');
+            fetch(`/api/projectsList/locations?q=${encodeURIComponent(trimmed)}`)
+                .then((r) => r.json())
+                .then((data) => {
+                    if (cancelled) return;
+                    if (data.error) throw new Error(data.error);
+                    setResults(data.results ?? []);
+                    setActive(-1);
+                    setStatus('done');
+                })
+                .catch(() => { if (!cancelled) setStatus('error'); });
+        }, LOCATION_DEBOUNCE_MS);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [trimmed]);
+
+    const shown = trimmed.length >= 2 ? results : [];
+
+    const pick = (r: LocationResult) => {
+        onPick(r.code, r.label);
+        setTerm('');
+        setResults([]);
+        setStatus('idle');
+        setOpen(false);
+    };
+
+    const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'ArrowDown' && shown.length) {
+            e.preventDefault();
+            setOpen(true);
+            setActive((i) => (i + 1) % shown.length);
+        } else if (e.key === 'ArrowUp' && shown.length) {
+            e.preventDefault();
+            setActive((i) => (i <= 0 ? shown.length - 1 : i - 1));
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const choice = shown[active] ?? (shown.length === 1 || /^\d{5}/.test(trimmed) ? shown[0] : undefined);
+            if (choice) pick(choice);
+        } else if (e.key === 'Escape' && open) {
+            e.nativeEvent.stopImmediatePropagation();
+            e.stopPropagation();
+            setOpen(false);
+        }
+    };
+
+    const radiusChoices = (
+        <div role="radiogroup" aria-label="Distance" className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-sm text-slate-700">Within</span>
+            {RADIUS_MILES.map((r) => {
+                const on = (radius || DEFAULT_RADIUS) === r;
+                return (
+                    <button
+                        key={r}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => onRadius(r === DEFAULT_RADIUS ? '' : r)}
+                        className={`rounded px-3 py-1.5 text-sm tabular-nums transition-colors ${FOCUS} ${
+                            on ? 'bg-slate-950 font-medium text-white' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                        }`}
+                    >
+                        {r} mi
+                    </button>
+                );
+            })}
+        </div>
+    );
+
+    if (near) {
+        return (
+            <section>
+                <Heading label="City or ZIP code" />
+                <div className={`flex items-start gap-2 rounded py-1.5 pl-3 pr-1.5 text-sm ${nearLabel === null ? 'bg-amber-50 text-amber-900' : 'bg-slate-950 text-white'}`}>
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 break-words">
+                        {nearLabel === null
+                            ? 'The location in this link wasn\u2019t recognized.'
+                            : nearLabel ?? 'Loading location'}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => { onClear(); requestAnimationFrame(() => inputRef.current?.focus()); }}
+                        aria-label="Clear location"
+                        className="rounded p-0.5 opacity-80 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-current"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+                {nearLabel !== null && (
+                    <>
+                        {radiusChoices}
+                        <p className="mt-2 text-[13px] leading-snug text-slate-600">
+                            Distances are approximate, measured in a straight line from the center of the city or ZIP code area. Projects without a recorded location aren&#39;t included.
+                        </p>
+                    </>
+                )}
+            </section>
+        );
+    }
+
+    const expanded = open && trimmed.length >= 2;
+    return (
+        <section>
+            <label htmlFor="near-location-input" className="mb-2.5 block text-[15px] font-semibold text-slate-950">
+                City or ZIP code
+            </label>
+            <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+                <div className="flex items-center gap-2 border-b-2 border-slate-300 focus-within:border-sky-600">
+                    <MapPin className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                    <input
+                        ref={inputRef}
+                        id="near-location-input"
+                        type="text"
+                        inputMode="search"
+                        autoComplete="off"
+                        value={term}
+                        onFocus={() => setOpen(true)}
+                        onChange={(e) => { setTerm(e.target.value); setOpen(true); }}
+                        onKeyDown={onKeyDown}
+                        placeholder="Find projects near a California city or ZIP"
+                        role="combobox"
+                        aria-expanded={expanded}
+                        aria-controls={listId}
+                        aria-autocomplete="list"
+                        aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+                        className="w-full bg-transparent py-2 text-base text-slate-950 placeholder:text-slate-500 focus:outline-none md:text-sm"
+                    />
+                    {status === 'loading' && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-slate-400" aria-hidden="true" />}
+                </div>
+
+                {expanded && (
+                    <div onMouseDown={(e) => e.preventDefault()} className="pt-2" aria-live="polite">
+                        {shown.length > 0 && (
+                            <ul id={listId} role="listbox" aria-label="Matching places" className="space-y-0.5">
+                                {shown.map((r, i) => (
+                                    <li
+                                        key={r.code}
+                                        id={`${listId}-${i}`}
+                                        role="option"
+                                        aria-selected={i === active}
+                                        onClick={() => pick(r)}
+                                        onMouseEnter={() => setActive(i)}
+                                        className={`flex cursor-pointer items-baseline justify-between gap-3 rounded px-3 py-2 text-sm ${
+                                            i === active ? 'bg-slate-100 text-slate-950' : 'text-slate-800'
+                                        }`}
+                                    >
+                                        <span className="min-w-0 break-words">{r.label}</span>
+                                        <span className="shrink-0 text-[13px] text-slate-600">{r.detail}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        {status === 'done' && shown.length === 0 && (
+                            <p className="px-3 py-2 text-sm text-slate-700">
+                                No California city or ZIP code matches &ldquo;{trimmed}&rdquo;. Check the spelling, or try a 5-digit ZIP code.
+                            </p>
+                        )}
+                        {status === 'error' && (
+                            <p className="px-3 py-2 text-sm text-slate-700">Locations couldn&apos;t be loaded. Try again in a moment.</p>
+                        )}
+                    </div>
+                )}
+            </div>
+        </section>
+    );
+}
 
 const SKY = [2, 132, 199];
 const EMERALD = [5, 150, 105];
@@ -638,6 +864,9 @@ interface ProjectFiltersProps {
     resultCount: number;
     loadingResults: boolean;
     canViewInactive?: boolean;
+    nearLabel?: NearLabel;
+    countQuery?: string;
+    onNearLabel?: (code: string, label: string) => void;
 }
 
 export function ProjectFilters({
@@ -648,6 +877,9 @@ export function ProjectFilters({
                                    resultCount,
                                    loadingResults,
                                    canViewInactive = false,
+                                   nearLabel,
+                                   countQuery = '',
+                                   onNearLabel,
                                }: ProjectFiltersProps) {
     const [open, setOpen] = useState(false);
 
@@ -680,9 +912,31 @@ export function ProjectFilters({
         onFiltersChange({ ...filters, [key]: value });
     };
 
+
+    const [live, setLive] = useState<{ query: string; data: LiveCounts } | null>(null);
+    useEffect(() => {
+        if (!open || !showCounts) return;
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            fetch(`/api/projectsList/counts?${countQuery}`)
+                .then((r) => r.json())
+                .then((data) => { if (!cancelled && !data.error) setLive({ query: countQuery, data }); })
+                .catch(console.error);
+        }, 200);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [open, showCounts, countQuery]);
+    const liveData = showCounts ? live?.data : undefined;
+
+    const optionsFor = (key: MultiKey, l: LookupData): Option[] => {
+        const now = liveData?.counts[key];
+        return multiFilter(key).options(l)
+            .filter((o) => !showCounts || o.count !== 0 || filters[key].includes(o.value))
+            .map((o) => (now ? { ...o, rank: o.count, count: now[o.value] ?? 0 } : o));
+    };
+
     const propsFor = (key: MultiKey, l: LookupData): MultiProps => ({
         label: multiFilter(key).label,
-        options: multiFilter(key).options(l),
+        options: optionsFor(key, l),
         selected: filters[key],
         onChange: (next) => onFiltersChange({ ...filters, [key]: next }),
         showCounts,
@@ -694,8 +948,8 @@ export function ProjectFilters({
                 <ShareRow
                     key={key}
                     label={FLAG_LABELS[key]}
-                    count={showCounts ? lookups?.flagCounts?.[key] : undefined}
-                    max={lookups?.totalProjects ?? 0}
+                    count={showCounts ? liveData?.counts.flags?.[key] ?? lookups?.flagCounts?.[key] : undefined}
+                    max={liveData?.total ?? lookups?.totalProjects ?? 0}
                     checked={filters[key]}
                     onToggle={() => update(key, !filters[key])}
                 />
@@ -859,16 +1113,28 @@ export function ProjectFilters({
                                 ) : (
                                     <>
                                         <div className="space-y-8">
+
                                             <Timeline
                                                 from={filters.activeFrom}
                                                 to={filters.activeTo}
                                                 range={lookups.yearRange}
-                                                running={lookups.runningByYear}
+                                                running={liveData?.runningByYear ?? lookups.runningByYear}
                                                 onChange={(activeFrom, activeTo) => onFiltersChange({ ...filters, activeFrom, activeTo })}
                                             />
                                             <ShareList {...propsFor('investmentAreaId', lookups)} />
                                             <ChoiceChips {...propsFor('programAdminId', lookups)} />
                                             <ChoiceChips {...propsFor('status', lookups)} />
+                                            <LocationPicker
+                                                near={filters.near}
+                                                nearLabel={nearLabel}
+                                                radius={filters.radius}
+                                                onPick={(code, label) => {
+                                                    onNearLabel?.(code, label);
+                                                    onFiltersChange({ ...filters, near: code });
+                                                }}
+                                                onRadius={(radius) => update('radius', radius)}
+                                                onClear={() => onFiltersChange({ ...filters, near: '', radius: '' })}
+                                            />
                                         </div>
 
                                         <div className="mt-8 divide-y divide-slate-200 border-y border-slate-200">
@@ -945,13 +1211,14 @@ function RolePicker({ selected, onChange }: { selected: string[]; onChange: (nex
 interface FilterPillsProps {
     filters: FilterValues;
     lookups: LookupData | null;
+    nearLabel?: NearLabel;
     onRemove: (key: keyof FilterValues, value?: string) => void;
     onClearAll: () => void;
 }
 
-export function FilterPills({ filters, lookups, onRemove, onClearAll }: FilterPillsProps) {
+export function FilterPills({ filters, lookups, nearLabel, onRemove, onClearAll }: FilterPillsProps) {
     const [expanded, setExpanded] = useState(true);
-    const items = getActiveFilterLabels(filters, lookups);
+    const items = getActiveFilterLabels(filters, lookups, nearLabel);
 
     if (items.length === 0) return null;
 

@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AreaChartIcon, CalendarDays, Pencil } from 'lucide-react';
+import { AreaChartIcon, CalendarDays, CalendarRange, MapPin, Pencil } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
 import type { CardDate, Project } from './ProjectsList';
 import { ProjectThumbnail } from './ProjectThumbnail';
+import { ShareProjectButton } from './ShareLinkButton';
 import { canEditProject } from '@/lib/permissions';
 
 const DEFAULT_STATUS_STYLES = {
@@ -94,6 +95,24 @@ function getDateLabel(kind: CardDate, value?: string | null) {
     return `${isFuture ? 'Ends' : 'Ended'} ${date}`;
 }
 
+function formatMonthYear(value?: string | null) {
+    const date = new Date(`${value}T00:00:00Z`);
+    if (!value || Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+function getTimelineLabel(startDate?: string | null, endDate?: string | null) {
+    const start = formatMonthYear(startDate);
+    const end = formatMonthYear(endDate);
+    if (!start || !end || !startDate || !endDate || endDate < startDate) return null;
+    return start === end ? start : `${start} – ${end}`;
+}
+
+function formatDistance(miles?: number | null) {
+    if (miles == null || !Number.isFinite(miles)) return null;
+    return miles < 1 ? 'Under 1 mi away' : `About ${Math.round(miles)} mi away`;
+}
+
 interface ProjectCardProps {
     project: Project;
     userOrganization?: string | null;
@@ -103,7 +122,7 @@ interface ProjectCardProps {
 export function ProjectCard({ project, userOrganization, cardDate }: ProjectCardProps) {
     const router = useRouter();
     const [isAmountHovered, setIsAmountHovered] = useState(false);
-    const [hasImage, setHasImage] = useState(false);
+    const [imageCheck, setImageCheck] = useState<{ key: string; available: boolean } | null>(null);
 
     const canEdit = canEditProject(userOrganization, project.programAdminId);
     const statusStyles = STATUS_CONFIG[project.status] ?? DEFAULT_STATUS_STYLES;
@@ -120,6 +139,20 @@ export function ProjectCard({ project, userOrganization, cardDate }: ProjectCard
         ? getDateLabel(cardDate, cardDate === 'start' ? project.startDate : project.endDate)
         : null;
     const committedDisplay = formatAmount(project.committed);
+    const distanceLabel = formatDistance(project.distanceMiles);
+    const timelineLabel = getTimelineLabel(project.startDate, project.endDate);
+
+    const imageKey = project.imageKey || '';
+    const imageAvailable = !imageKey
+        ? false
+        : imageCheck?.key === imageKey
+            ? imageCheck.available
+            : null;
+    const hasImage = imageAvailable === true;
+    const showPanel = imageAvailable !== false;
+    const handleImageAvailability = (available: boolean) => {
+        setImageCheck({ key: imageKey, available });
+    };
 
     const handleOpenProject = () => {
         router.push(`/projects/${project.id}`);
@@ -129,6 +162,38 @@ export function ProjectCard({ project, userOrganization, cardDate }: ProjectCard
         e.stopPropagation();
         router.push(`/projects/${project.id}/edit`);
     };
+
+    const actions = (
+        <>
+            <ShareProjectButton projectId={project.id} projectName={projectName} />
+            {canEdit && (
+                <button
+                    type="button"
+                    onClick={handleEditProject}
+                    className="inline-flex h-7 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-600 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                >
+                    <Pencil className="h-3 w-3" />
+                    Edit
+                </button>
+            )}
+        </>
+    );
+
+    const exactAmountTooltip = (
+        <AnimatePresence>
+            {isAmountHovered && project.committed && (
+                <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 4 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-4 bottom-full z-20 mb-2 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-xs text-white shadow-lg"
+                >
+                    {project.committed}
+                </motion.div>
+            )}
+        </AnimatePresence>
+    );
 
     return (
         <div
@@ -158,6 +223,16 @@ export function ProjectCard({ project, userOrganization, cardDate }: ProjectCard
                             </span>
                         )}
 
+                        {distanceLabel && (
+                            <span
+                                className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-700"
+                                title="Approximate straight-line distance from the selected city or ZIP code"
+                            >
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                {distanceLabel}
+                            </span>
+                        )}
+
                         {dateLabel && (
                             <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-700">
                                 <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
@@ -184,67 +259,77 @@ export function ProjectCard({ project, userOrganization, cardDate }: ProjectCard
                     </div>
                 </div>
 
-                {/* Right visual panel */}
-                <div className="relative w-[30%] max-w-[520px] shrink-0 self-stretch md:w-[35%] md:min-w-[280px]">
-                    {canEdit && (
-                        <button
-                            type="button"
-                            onClick={handleEditProject}
-                            className="absolute -top-2 -right-2 z-30 inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
-                        >
-                            <Pencil className="h-3 w-3" />
-                            Edit
-                        </button>
-                    )}
-
-                    <div
-                        className={`relative h-full min-h-[80px] w-full overflow-hidden rounded-2xl border md:min-h-[120px] ${
-                            hasImage ? 'border-slate-200 bg-slate-100' : 'border-slate-100'
-                        }`}
-                        style={hasImage ? CARD_BG_STYLE : undefined}
-                    >
-                        <ProjectThumbnail
-                            imageKey={project.imageKey}
-                            alt={projectName}
-                            className="absolute inset-0"
-                            imageClassName=""
-                            onImageAvailabilityChange={setHasImage}
-                        />
+                {showPanel ? (
+                    /* Right visual panel */
+                    <div className="relative w-[30%] max-w-[520px] shrink-0 self-stretch md:w-[35%] md:min-w-[280px]">
+                        {/* Card actions */}
+                        <div className="absolute -top-2 -right-2 z-30 flex items-center gap-1.5">
+                            {actions}
+                        </div>
 
                         <div
-                            className="absolute right-0 bottom-0 left-0 z-10 flex items-end justify-end px-3 py-2 md:px-5 md:py-4"
+                            className={`relative h-full min-h-[80px] w-full overflow-hidden rounded-2xl border md:min-h-[120px] ${
+                                hasImage ? 'border-slate-200 bg-slate-100' : 'border-slate-100'
+                            }`}
+                            style={hasImage ? CARD_BG_STYLE : undefined}
+                        >
+                            <ProjectThumbnail
+                                imageKey={imageKey}
+                                alt={projectName}
+                                className="absolute inset-0"
+                                imageClassName=""
+                                onImageAvailabilityChange={handleImageAvailability}
+                            />
+
+                            <div
+                                className="absolute right-0 bottom-0 left-0 z-10 flex items-end justify-end px-3 py-2 md:px-5 md:py-4"
+                                onMouseEnter={() => setIsAmountHovered(true)}
+                                onMouseLeave={() => setIsAmountHovered(false)}
+                            >
+                                <div
+                                    className={`relative z-10 rounded-lg px-2.5 py-1 text-right md:px-3.5 md:py-1.5 ${
+                                        hasImage ? 'bg-white/85 shadow-sm backdrop-blur-sm' : ''
+                                    }`}
+                                >
+                                    <div className="mt-1 text-[18px] leading-none font-semibold text-slate-950 md:text-[36px]">
+                                        {committedDisplay}
+                                    </div>
+                                </div>
+
+                                {exactAmountTooltip}
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    /* No image: */
+                    <div className="flex shrink-0 flex-col items-end">
+                        <div className="-mt-2 -mr-2 flex h-7 items-center gap-1.5">
+                            {actions}
+                        </div>
+
+                        <div
+                            className="relative mt-auto px-2.5 pb-1 text-right md:pr-[35px] md:pl-3.5 md:pb-1"
                             onMouseEnter={() => setIsAmountHovered(true)}
                             onMouseLeave={() => setIsAmountHovered(false)}
                         >
-                            <div
-                                className={`relative z-10 rounded-lg px-2.5 py-1 text-right md:px-3.5 md:py-1.5 ${
-                                    hasImage ? 'bg-white/85 shadow-sm backdrop-blur-sm' : ''
-                                }`}
-                            >
-                                <div className="hidden text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-700/80">
-                                    Committed
-                                </div>
-                                <div className="mt-1 text-[18px] leading-none font-semibold text-slate-950 md:text-[36px]">
-                                    {committedDisplay}
-                                </div>
+                            <div className="text-[18px] leading-none font-semibold text-slate-950 md:text-[36px]">
+                                {committedDisplay}
                             </div>
+                            <div className="mt-1.5 text-xs font-medium text-slate-500">
+                                Committed
+                            </div>
+                            {timelineLabel && (
+                                <div className="mt-3 hidden items-center gap-1.5 text-xs font-medium whitespace-nowrap text-slate-700 sm:inline-flex">
+                                    <CalendarRange className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                    <span className="sr-only">Project timeline: </span>
+                                    {timelineLabel}
+                                </div>
+                            )}
 
-                            <AnimatePresence>
-                                {isAmountHovered && project.committed && (
-                                    <motion.div
-                                        initial={{ opacity: 0, y: 4 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: 4 }}
-                                        transition={{ duration: 0.15 }}
-                                        className="absolute right-4 bottom-full z-20 mb-2 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-xs text-white shadow-lg"
-                                    >
-                                        {project.committed}
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
+                            {exactAmountTooltip}
                         </div>
                     </div>
-                </div>
+                )}
             </div>
         </div>
     );

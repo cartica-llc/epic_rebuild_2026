@@ -10,6 +10,7 @@ import { ProjectsList } from './ProjectsList';
 import {
     ProjectFilters,
     FilterPills,
+    countActiveFilters,
     defaultFilters,
     filtersFromParams,
     filtersToParams,
@@ -17,7 +18,8 @@ import {
 import { parseOrderBy } from './ProjectsList_Sort';
 import type { OrderBy } from './ProjectsList_Sort';
 import { ProjectExport } from './ProjectsList_Export';
-import type { FilterValues, LookupData } from './ProjectsList_Filters';
+import { ShareResultsButton } from './ShareLinkButton';
+import type { FilterValues, LookupData, NearLabel } from './ProjectsList_Filters';
 import type { CardDate, Project } from './ProjectsList';
 
 const ITEMS_PER_PAGE = 100;
@@ -87,24 +89,34 @@ export function ProjectsListContainer({
     const sortParam = SORTABLE_PREFILTERS.has(activePrefilter) ? activePrefilter : undefined;
     const activeLimit = sortParam ? SORT_VIEW_LIMIT : ITEMS_PER_PAGE;
 
-    const [chosenOrder, setChosenOrder] = useState(() => ({
-        view: activePrefilter,
-        value: parseOrderBy(searchParams.get('orderBy')),
-    }));
-    const orderBy: OrderBy = chosenOrder.view === activePrefilter ? chosenOrder.value : '';
-
-    const cardDate: CardDate | undefined = orderBy.startsWith('start')
-        ? 'start'
-        : orderBy.startsWith('end')
-            ? 'end'
-            : CARD_DATES[activePrefilter];
-
     const [rawFilters,     setFilters]       = useState<FilterValues>(() => filtersFromParams(searchParams));
 
     const filters = useMemo<FilterValues>(
         () => (rawFilters.inactiveFilter && !canViewInactive ? { ...rawFilters, inactiveFilter: '' } : rawFilters),
         [rawFilters, canViewInactive],
     );
+
+    const [chosenOrder, setChosenOrder] = useState(() => ({
+        view: activePrefilter,
+        value: parseOrderBy(searchParams.get('orderBy')),
+    }));
+    const chosenOrderBy: OrderBy = chosenOrder.view === activePrefilter ? chosenOrder.value : '';
+
+    const [lookups, setLookups] = useState<LookupData | null>(null);
+    const [lookupsFailed, setLookupsFailed] = useState(false);
+
+    // Names of chosen locations by code; null = not recognized (from a shared link)
+    const [nearLabels, setNearLabels] = useState<Record<string, string | null>>({});
+    const nearLabel: NearLabel = filters.near ? nearLabels[filters.near] : undefined;
+
+    // "Nearest first" only makes sense while a location is chosen
+    const orderBy: OrderBy = chosenOrderBy === 'distance-asc' && !filters.near ? '' : chosenOrderBy;
+
+    const cardDate: CardDate | undefined = orderBy.startsWith('start')
+        ? 'start'
+        : orderBy.startsWith('end')
+            ? 'end'
+            : CARD_DATES[activePrefilter];
 
     const [inputValue,     setInputValue]    = useState(searchParams.get('search') ?? searchTerm);
     const [searchKeyword,  setSearchKeyword] = useState(searchParams.get('search') ?? searchTerm);
@@ -114,9 +126,6 @@ export function ProjectsListContainer({
     const [currentPage, setCurrentPage] = useState(1);
     const [totalPages,  setTotalPages]  = useState(1);
     const [totalCount,  setTotalCount]  = useState(0);
-
-    const [lookups, setLookups] = useState<LookupData | null>(null);
-    const [lookupsFailed, setLookupsFailed] = useState(false);
 
     const isInitialMount        = useRef(true);
     const prevSearchTerm        = useRef(searchTerm);
@@ -143,6 +152,24 @@ export function ProjectsListContainer({
 
         return () => { cancelled = true; };
     }, []);
+
+    // Look up the name of a location that came from a shared link
+    const near = filters.near;
+    useEffect(() => {
+        if (!near || near in nearLabels) return;
+        let cancelled = false;
+        fetch(`/api/projectsList/locations?code=${encodeURIComponent(near)}`)
+            .then((r) => (r.status === 404 ? { notFound: true } : r.json()))
+            .then((data) => {
+                if (cancelled) return;
+                if (data.notFound) setNearLabels((prev) => ({ ...prev, [near]: null }));
+                else if (data.location) setNearLabels((prev) => ({ ...prev, [near]: data.location.label }));
+            })
+            .catch(console.error);
+        return () => { cancelled = true; };
+    }, [near, nearLabels]);
+
+    const clearNear = () => setFilters((prev) => ({ ...prev, near: '', radius: '' }));
 
     useEffect(() => {
         if (searchTerm === prevSearchTerm.current) return;
@@ -241,6 +268,10 @@ export function ProjectsListContainer({
     );
 
     const handleRemoveFilter = (key: keyof FilterValues, value?: string) => {
+        if (key === 'near') {
+            clearNear();
+            return;
+        }
         setFilters((prev) => {
             const current = prev[key];
             return {
@@ -251,6 +282,14 @@ export function ProjectsListContainer({
             };
         });
     };
+
+    // What the drawer's live counts are based on: the search and filters
+    const countQuery = useMemo(() => {
+        const params = new URLSearchParams();
+        if (searchKeyword.trim()) params.set('search', searchKeyword.trim());
+        for (const [key, value] of filtersToParams(filters)) params.append(key, value);
+        return params.toString();
+    }, [searchKeyword, filters]);
 
     const toolbar = (
         <>
@@ -273,7 +312,13 @@ export function ProjectsListContainer({
                 resultCount={totalCount}
                 loadingResults={loading}
                 canViewInactive={canViewInactive}
+                nearLabel={nearLabel}
+                countQuery={countQuery}
+                onNearLabel={(code, label) => setNearLabels((prev) => ({ ...prev, [code]: label }))}
             />
+
+            {/* Only once there's something to share beyond the full list */}
+            {(countActiveFilters(filters) > 0 || searchKeyword.trim() !== '') && <ShareResultsButton />}
 
             <ProjectExport buildFilterParams={buildFilterParams} />
         </>
@@ -283,10 +328,41 @@ export function ProjectsListContainer({
         <FilterPills
             filters={filters}
             lookups={lookups}
+            nearLabel={nearLabel}
             onRemove={handleRemoveFilter}
             onClearAll={() => setFilters(defaultFilters)}
         />
     );
+
+    // Shown in place of "No projects found." while a location is chosen
+    const radius = filters.radius || '25';
+    const nearEmptyState = filters.near ? (
+        <div className="px-6 py-16 text-center text-sm text-slate-600">
+            <p>
+                {nearLabel === null
+                    ? 'The location in this link wasn\u2019t recognized, so no projects can be matched to it.'
+                    : `No projects within ${radius} miles of ${nearLabel ?? 'this location'}${countActiveFilters(filters) > 1 ? ' match your other filters' : ''}.`}
+            </p>
+            <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-2">
+                {nearLabel !== null && radius !== '100' && (
+                    <button
+                        type="button"
+                        onClick={() => setFilters((prev) => ({ ...prev, radius: '100' }))}
+                        className="font-medium text-slate-950 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+                    >
+                        Search within 100 miles
+                    </button>
+                )}
+                <button
+                    type="button"
+                    onClick={clearNear}
+                    className="font-medium text-slate-950 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+                >
+                    Clear location
+                </button>
+            </div>
+        </div>
+    ) : undefined;
 
     const inactiveBanner = filters.inactiveFilter ? (
         <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -327,6 +403,8 @@ export function ProjectsListContainer({
                 cardDate={cardDate}
                 orderBy={orderBy}
                 onOrderByChange={(value) => setChosenOrder({ view: activePrefilter, value })}
+                nearActive={!!filters.near}
+                emptyState={nearEmptyState}
             />
         </>
     );

@@ -1,13 +1,5 @@
 // app/api/projectsList/_filters.ts
-//
-// Search, filter and sort rules shared by the project list and its Excel
-// export, so both always return the same projects. Add new filters here.
-//
-// Expects these aliases in the calling query: p = PROJECT, fd = FINANCE_DETAIL,
-// and the lead company alias passed in as `leadAlias`.
 
-// Sidebar "Project Listing" sort views. Anything else (including
-// 'all-projects', or no sort param at all) keeps the original default order.
 const SORT_OPTIONS = new Set(['recently-added', 'recently-completed']);
 
 
@@ -19,7 +11,9 @@ export function getSort(sp: URLSearchParams): string {
     return SORT_OPTIONS.has(raw) ? raw : '';
 }
 
-export function orderByClause(sort: string): string {
+export function orderByClause(sort: string, nearActive = false): string {
+    // With a location chosen and no other order, nearest projects come first
+    if (!sort && nearActive) return 'near.DISTANCE_M ASC, p.PROJECT_ID DESC';
     if (sort === 'recently-added') return 'p.PROJECT_START_DATE DESC, p.PROJECT_ID DESC';
     if (sort === 'recently-completed') return 'p.PROJECT_END_DATE DESC, p.PROJECT_ID DESC';
     return 'p.PROJECT_ID DESC';
@@ -38,17 +32,20 @@ const ORDER_CLAUSES: Record<string, string> = {
     'name-desc':   'LOWER(TRIM(r.PROJECT_NAME)) DESC NULLS LAST',
     'amount-desc': 'NULLIF(r.COMMITED_FUNDING_AMT, 0) DESC NULLS LAST',
     'amount-asc':  'NULLIF(r.COMMITED_FUNDING_AMT, 0) ASC NULLS LAST',
+    // Only offered while a location is chosen
+    'distance-asc': 'r.DISTANCE_M ASC NULLS LAST',
 };
 
 /** Empty when the visitor hasn't chosen an order. */
 export function chosenOrderClause(sp: URLSearchParams): string {
     const raw = sp.get('orderBy')?.trim() ?? '';
+    if (raw === 'distance-asc' && !parseNear(sp)) return '';
     return Object.hasOwn(ORDER_CLAUSES, raw) ? `${ORDER_CLAUSES[raw]}, r.PROJECT_ID DESC` : '';
 }
 
 // Escapes a value for a single-quoted Snowflake string. Backslash is an escape
 // character there, so it must be escaped as well as the quote.
-function safeStr(v: string) {
+export function safeStr(v: string) {
     return v.replace(/\\/g, '\\\\').replace(/'/g, "''");
 }
 function safeFloat(v: string) {
@@ -102,6 +99,71 @@ export function organizationRoleQueries(t: string): Record<string, string> {
             FROM ${t}.FINANCE_DETAIL_HAS_MATCH_FUNDING_PARTNER x
             JOIN ${t}.PROJECT q ON q.FINANCE_DETAIL_FINANCE_DETAIL_ID = x.FINANCE_DETAIL_FINANCE_DETAIL_ID`,
     };
+}
+
+// ── Projects near a city or ZIP code ──────────────────────────────────
+// ?near=zip:95811 or ?near=place:0664000 (a Census place GEOID), with
+// ?radius= in miles. The point comes from GAZETTEER_LOCATION, loaded from the
+// Census Gazetteer files (see sql/gazetteer_setup.sql).
+
+export const RADIUS_MILES = [10, 25, 50, 100] as const;
+export const DEFAULT_RADIUS_MILES = 25;
+export const METERS_PER_MILE = 1609.344;
+
+// Same California bounds as the Project Map. They also rule out 0,0 placeholders.
+const CA_BOUNDS = { latMin: 32.0, latMax: 42.5, lngMin: -125.0, lngMax: -114.0 };
+
+export type NearLocation = { kind: 'zip' | 'place'; code: string };
+
+/** Accepts zip:95811, zip:95811-5226 and zip:958115226 (all mean 95811). */
+export function parseNearValue(raw: string | null | undefined): NearLocation | null {
+    const m = /^(zip|place):([\d-]{5,10})$/.exec(raw?.trim() ?? '');
+    if (!m) return null;
+    const digits = m[2].replace(/-/g, '');
+    if (m[1] === 'zip') return /^\d{5}(\d{4})?$/.test(digits) ? { kind: 'zip', code: digits.slice(0, 5) } : null;
+    return /^\d{7}$/.test(digits) ? { kind: 'place', code: digits } : null;
+}
+
+export function parseNear(sp: URLSearchParams): NearLocation | null {
+    return parseNearValue(sp.get('near'));
+}
+
+export function parseRadius(sp: URLSearchParams): number {
+    const n = Number(sp.get('radius'));
+    return (RADIUS_MILES as readonly number[]).includes(n) ? n : DEFAULT_RADIUS_MILES;
+}
+
+/**
+ * INNER JOIN that keeps projects with any eligible location inside the radius,
+ * one row per project, with DISTANCE_M = meters to its nearest location.
+ * Needs `p` = PROJECT. kind and code are validated above, so they are safe to inline.
+ */
+export function nearbyJoin(sp: URLSearchParams, t: string): string | null {
+    const near = parseNear(sp);
+    if (!near) return null;
+    const meters = parseRadius(sp) * METERS_PER_MILE;
+    const site = 'ST_MAKEPOINT(a.LONGITUDE_X, a.LATITUDE_Y)';
+    return `INNER JOIN (
+            SELECT pha.PROJECT_PROJECT_ID AS PROJECT_ID,
+                   MIN(ST_DISTANCE(${site}, o.POINT)) AS DISTANCE_M
+            FROM ${t}.PROJECT_HAS_ADDRESS pha
+            INNER JOIN ${t}.ADDRESS a ON a.ADDRESS_ID = pha.ADDRESS_ADDRESS_ID
+            CROSS JOIN (
+                SELECT ST_MAKEPOINT(g.LONGITUDE, g.LATITUDE) AS POINT
+                FROM ${t}.GAZETTEER_LOCATION g
+                WHERE g.KIND = '${near.kind}' AND g.CODE = '${near.code}'
+                LIMIT 1
+            ) o
+            WHERE COALESCE(pha.IS_ACTIVE, 1) = 1
+              AND COALESCE(a.IS_ACTIVE, 1) = 1
+              AND a.LATITUDE_Y IS NOT NULL
+              AND a.LONGITUDE_X IS NOT NULL
+              AND NOT (a.LATITUDE_Y = 0 AND a.LONGITUDE_X = 0)
+              AND a.LATITUDE_Y BETWEEN ${CA_BOUNDS.latMin} AND ${CA_BOUNDS.latMax}
+              AND a.LONGITUDE_X BETWEEN ${CA_BOUNDS.lngMin} AND ${CA_BOUNDS.lngMax}
+              AND ST_DWITHIN(${site}, o.POINT, ${meters})
+            GROUP BY pha.PROJECT_PROJECT_ID
+        ) near ON near.PROJECT_ID = p.PROJECT_ID`;
 }
 
 function yearParam(sp: URLSearchParams, key: string): number | null {
@@ -163,7 +225,7 @@ export function buildFilterWheres(sp: URLSearchParams, t: string, leadAlias: str
     // Status is text, so multiple values are repeated: ?status=Active&status=Closed
     const statuses = sp.getAll('status').map((v) => v.trim().toLowerCase()).filter(Boolean);
     if (statuses.length) {
-        wheres.push(`LOWER(p.PROJECT_STATUS) IN (${statuses.map((v) => `'${safeStr(v)}'`).join(', ')})`);
+        wheres.push(`LOWER(TRIM(p.PROJECT_STATUS)) IN (${statuses.map((v) => `'${safeStr(v)}'`).join(', ')})`);
     }
 
     // ── Checkboxes ──

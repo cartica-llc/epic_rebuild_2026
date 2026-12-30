@@ -32,14 +32,14 @@ export const faqItems: FAQItem[] = [
         id: "what-is-database",
         question: "What is the EPIC database?",
         answer:
-            "The EPIC database is a comprehensive resource providing publicly searchable information for all EPIC projects since inception of the program, increasing both EPIC program transparency and oversight. The database compiles project lessons learned, data, and results from all project administrators and all EPIC projects into a central online location, containing more than 60 searchable data fields for hundreds of EPIC research, development, and deployment projects.",
+            "The EPIC database is a comprehensive resource providing publicly searchable information for all EPIC projects since inception of the program, increasing both EPIC program transparency and oversight. The database compiles project lessons learned, data, and results from all project administrators and all EPIC projects into a central online locations, containing more than 60 searchable data fields for hundreds of EPIC research, development, and deployment projects.",
         category: "database",
     },
     {
         id: "projects-included",
         question: "What projects are included in the database?",
         answer:
-            "The database includes EPIC RD&D projects from all program administrators (CEC, PG&E, SDG&E, and SCE) in a single location for the first time, allowing for the easy search and comparison of projects and results across the program as a whole.",
+            "The database includes EPIC RD&D projects from all program administrators (CEC, PG&E, SDG&E, and SCE) in a single locations for the first time, allowing for the easy search and comparison of projects and results across the program as a whole.",
         category: "database",
     },
     {

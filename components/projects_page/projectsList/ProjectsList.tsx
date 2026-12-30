@@ -23,6 +23,7 @@ export type Project = {
     INVESTMENT_PROGRAM_PERIOD_PERIOD_ID?: number | string | null;
     startDate?: string | null;
     endDate?: string | null;
+    distanceMiles?: number | null;
 };
 
 export type CardDate = 'start' | 'end';
@@ -175,16 +176,14 @@ interface ProjectsListProps {
     onPageChange: (page: number) => void;
     categoryFilter?: string | null;
     onClearFilter?: () => void;
-    /** Rendered in the search bar area (search input + filter/export buttons) */
     toolbar?: React.ReactNode;
-    /** Rendered between toolbar and count bar (applied filter pills) */
     filterPills?: React.ReactNode;
-    /** The signed-in user's custom:organization from Cognito session */
     userOrganization?: string | null;
-    /** Set by the "Recently" views, and when sorting by a date */
     cardDate?: CardDate;
     orderBy: OrderBy;
     onOrderByChange: (orderBy: OrderBy) => void;
+    nearActive?: boolean;
+    emptyState?: React.ReactNode;
 }
 
 export function ProjectsList({
@@ -203,6 +202,8 @@ export function ProjectsList({
                                  cardDate,
                                  orderBy,
                                  onOrderByChange,
+                                 nearActive = false,
+                                 emptyState,
                              }: ProjectsListProps) {
     return (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -250,7 +251,7 @@ export function ProjectsList({
                     <span className="font-semibold text-slate-900">{totalCount.toLocaleString()}</span>
                     <span className="ml-1 text-slate-500">Projects</span>
                 </div>
-                {totalCount > 1 && <ProjectSort value={orderBy} onChange={onOrderByChange} />}
+                {totalCount > 1 && <ProjectSort value={orderBy} onChange={onOrderByChange} nearActive={nearActive} />}
             </div>
 
             {/* Project rows */}
@@ -258,7 +259,7 @@ export function ProjectsList({
                 {loading ? (
                     <div className="py-16 text-center text-sm text-slate-400">Loading projects...</div>
                 ) : projects.length === 0 ? (
-                    <div className="py-16 text-center text-sm text-slate-400">No projects found.</div>
+                    emptyState ?? <div className="py-16 text-center text-sm text-slate-400">No projects found.</div>
                 ) : (
                     projects.map((project) => (
                         <ProjectCard

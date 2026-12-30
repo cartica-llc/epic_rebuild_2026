@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, useMotionValue, animate } from 'motion/react';
+import { motion, useMotionValue, animate, useReducedMotion } from 'motion/react';
 import { Search, ArrowRight, Loader2 } from 'lucide-react';
+import { useHeroPulse } from './HeroPulseContext';
 
 const GRADIENT_BORDER_STYLE: CSSProperties = {
     background: 'linear-gradient(to right, #0284c7, #059669, #e11d48) border-box',
@@ -151,6 +152,8 @@ function StatCell({
 export function PortfolioSearchCard() {
     const router = useRouter();
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const firePulse = useHeroPulse()?.firePulse;
+    const reduceMotion = useReducedMotion();
 
     const [data, setData] = useState<KPIData>({
         activeProjects: 0,
@@ -198,7 +201,15 @@ export function PortfolioSearchCard() {
         setSubmitting(true);
         const params = new URLSearchParams();
         if (trimmed) params.set('search', trimmed);
-        router.push(`/projects${params.toString() ? `?${params.toString()}` : ''}`);
+        const go = () => router.push(`/projects${params.toString() ? `?${params.toString()}` : ''}`);
+
+        // Run current along the power lines, then navigate once it has been seen.
+        if (firePulse && !reduceMotion) {
+            firePulse('search');
+            setTimeout(go, 300);
+        } else {
+            go();
+        }
     };
 
     return (

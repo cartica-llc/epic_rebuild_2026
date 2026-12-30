@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/snowflake';
 import ExcelJS from 'exceljs';
-import { RECENT_LIMIT, buildFilterWheres, getSort, orderByClause } from '../_filters';
+import { METERS_PER_MILE, RECENT_LIMIT, buildFilterWheres, getSort, nearbyJoin, orderByClause, parseNear } from '../_filters';
 
 const DB = process.env.SNOWFLAKE_DATABASE;
 const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
@@ -14,6 +14,8 @@ export async function GET(request: Request) {
         const { searchParams } = new URL(request.url);
         const t = `${DB}.${SCHEMA}`;
         const sort = getSort(searchParams);
+        const near = nearbyJoin(searchParams, t);
+        // Same projects as on screen: the recent views keep their 25 by date, otherwise nearest first
 
         const whereClause = [
             'COALESCE(p.IS_ACTIVE, 1) = 1',
@@ -71,7 +73,8 @@ SELECT
     pbc.BusinessClassifications AS BUSINESS_CLASSIFICATIONS,
     pusa.UtilityServiceAreas AS UTILITY_SERVICE_AREAS,
     ad.ASSEMBLY_DISTRICT_NAME, sd.SENATE_DISTRICT_NAME,
-    pd.SUMMARY_PROJECT_DESCRIPTION
+    pd.SUMMARY_PROJECT_DESCRIPTION${near ? `,
+    ROUND(near.DISTANCE_M / ${METERS_PER_MILE}, 1) AS DISTANCE_MILES` : ''}
 FROM ${t}.PROJECT p
     LEFT JOIN ${t}.FINANCE_DETAIL fd ON p.FINANCE_DETAIL_FINANCE_DETAIL_ID = fd.FINANCE_DETAIL_ID
     LEFT JOIN ${t}.PROJECT_DETAIL pd ON p.PROJECT_DETAIL_PROJECT_DETAIL_ID = pd.PROJECT_DETAIL_ID
@@ -84,8 +87,9 @@ FROM ${t}.PROJECT p
     LEFT JOIN ProjectDevelopmentStages pds ON pds.PROJECT_PROJECT_ID = p.PROJECT_ID
     LEFT JOIN ProjectBusinessClassifications pbc ON pbc.PROJECT_DETAIL_PROJECT_DETAIL_ID = p.PROJECT_DETAIL_PROJECT_DETAIL_ID
     LEFT JOIN ProjectUtilityServiceAreas pusa ON pusa.PROJECT_DETAIL_PROJECT_DETAIL_ID = p.PROJECT_DETAIL_PROJECT_DETAIL_ID
+    ${near ?? ''}
 WHERE ${whereClause}
-ORDER BY ${orderByClause(sort)}
+ORDER BY ${orderByClause(sort, !!near)}
 ${sort ? `LIMIT ${RECENT_LIMIT}` : ''}`;
 
         const rows = (await query(sql)) as Record<string, unknown>[];
@@ -119,10 +123,12 @@ ${sort ? `LIMIT ${RECENT_LIMIT}` : ''}`;
             { header: 'Assembly District', key: 'ASSEMBLY_DISTRICT_NAME', width: 18 },
             { header: 'Senate District', key: 'SENATE_DISTRICT_NAME', width: 16 },
             { header: 'Project Summary', key: 'SUMMARY_PROJECT_DESCRIPTION', width: 50 },
+            ...(near ? [{ header: 'Approx. Distance (miles)', key: 'DISTANCE_MILES', width: 22 }] : []),
         ];
 
         ws.columns = columns;
 
+        // Style header
         const headerRow = ws.getRow(1);
         headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
         headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
@@ -137,7 +143,7 @@ ${sort ? `LIMIT ${RECENT_LIMIT}` : ''}`;
             ws.getColumn(colNum).numFmt = '$#,##0.00';
         }
 
-        ws.autoFilter = { from: 'A1', to: `Y1` };
+        ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
 
         const arrayBuffer = await wb.xlsx.writeBuffer();
 
@@ -145,7 +151,7 @@ ${sort ? `LIMIT ${RECENT_LIMIT}` : ''}`;
             status: 200,
             headers: {
                 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                'Content-Disposition': 'attachment; filename="epic_filtered_export.xlsx"',
+                'Content-Disposition': `attachment; filename="${parseNear(searchParams) ? 'epic_projects_nearby' : 'epic_filtered_export'}.xlsx"`,
             },
         });
     } catch (err: unknown) {

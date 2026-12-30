@@ -68,10 +68,11 @@ export async function GET() {
                 'PROJECT_HAS_DEVELOPMENT_STAGE', 'DEVELOPMENT_STAGE_DEVELOPMENT_STAGE_ID',
                 'PROJECT_PROJECT_ID', 'PROJECT_ID'),
             query(`
-                SELECT p.PROJECT_STATUS AS NAME, COUNT_IF(${PUBLISHED}) AS CNT
+                -- Every status in use. Ones with no published projects are hidden in the drawer.
+                SELECT TRIM(p.PROJECT_STATUS) AS NAME, COUNT_IF(${PUBLISHED}) AS CNT
                 FROM ${t}.PROJECT p
-                WHERE p.PROJECT_STATUS IS NOT NULL
-                GROUP BY p.PROJECT_STATUS
+                WHERE TRIM(p.PROJECT_STATUS) <> ''
+                GROUP BY TRIM(p.PROJECT_STATUS)
                 ORDER BY NAME
             `),
             direct('PROGRAM_ADMIN', 'PROGRAM_ADMIN_ID', 'PROGRAM_ADMIN_NAME', 'PROGRAM_ADMIN_PROGRAM_ADMIN_ID'),
@@ -106,7 +107,6 @@ export async function GET() {
                 GROUP BY c.COMPANY_ID, c.COMPANY_NAME
                 ORDER BY NAME
             `),
-            // Year range plus counts for the checkbox and project length filters
             query(`
                 SELECT
                     MIN(YEAR(p.PROJECT_START_DATE)) AS FIRST_YEAR,
@@ -119,7 +119,6 @@ export async function GET() {
                 LEFT JOIN ${t}.FINANCE_DETAIL fd ON p.FINANCE_DETAIL_FINANCE_DETAIL_ID = fd.FINANCE_DETAIL_ID
                 WHERE ${PUBLISHED}
             `),
-            // Every organization that leads, partners on or helps fund a published project
             query(`
                 SELECT c.COMPANY_ID AS ID, c.COMPANY_NAME AS NAME, COUNT(DISTINCT p.PROJECT_ID) AS CNT
                 FROM (${Object.values(organizationRoleQueries(t)).join('\n                    UNION ALL')}
@@ -130,7 +129,6 @@ export async function GET() {
                 GROUP BY c.COMPANY_ID, c.COMPANY_NAME
                 ORDER BY NAME
             `),
-            // Start/end year pairs, turned into "projects running per year" below
             query(`
                 SELECT YEAR(p.PROJECT_START_DATE) AS START_YEAR, YEAR(p.PROJECT_END_DATE) AS END_YEAR, COUNT(*) AS CNT
                 FROM ${t}.PROJECT p

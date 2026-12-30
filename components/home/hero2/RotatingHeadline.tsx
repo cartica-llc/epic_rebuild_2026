@@ -3,6 +3,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useInvestmentAreas } from '@/hooks/useInvestmentAreas';
+import { useHeroPulse } from './HeroPulseContext';
 
 type Lens = {
     amount: string;
@@ -396,10 +397,13 @@ export function RotatingHeadline() {
         return () => clearInterval(id);
     }, [paused, lenses.length]);
 
-    // const loading = isLoading ?? !data;
     const hasData = lenses.length > 0;
     const safeIndex = hasData ? index % lenses.length : 0;
     const current = hasData ? lenses[safeIndex] : null;
+    const setActiveArea = useHeroPulse()?.setActiveArea;
+    useEffect(() => {
+        if (hasData) setActiveArea?.(safeIndex);
+    }, [hasData, safeIndex, setActiveArea]);
 
     const longestLabel = hasData
         ? lenses.reduce((a, b) => (b.label.length > a.label.length ? b : a), lenses[0])

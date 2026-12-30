@@ -35,11 +35,15 @@ const SORT_FIELDS = [
             { value: 'amount-asc', label: 'Lowest' },
         ],
     },
+    {
+
+        label: 'Distance',
+        choices: [{ value: 'distance-asc', label: 'Nearest' }],
+    },
 ] as const;
 
 export type OrderBy = (typeof SORT_FIELDS)[number]['choices'][number]['value'] | '';
 
-/** Reads an order from the URL. Anything unknown means the default order. */
 export function parseOrderBy(raw: string | null): OrderBy {
     for (const field of SORT_FIELDS) {
         for (const choice of field.choices) if (choice.value === raw) return choice.value;
@@ -47,7 +51,9 @@ export function parseOrderBy(raw: string | null): OrderBy {
     return '';
 }
 
-function orderLabel(value: OrderBy) {
+function orderLabel(value: OrderBy, nearActive = false) {
+    // With a locations chosen, the default order is nearest first
+    if (value === 'distance-asc' || (!value && nearActive)) return 'Nearest first';
     for (const field of SORT_FIELDS) {
         const choice = field.choices.find((c) => c.value === value);
         if (choice) return `${field.label}: ${choice.label}`;
@@ -60,9 +66,11 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visi
 interface ProjectSortProps {
     value: OrderBy;
     onChange: (value: OrderBy) => void;
+    nearActive?: boolean;
 }
 
-export function ProjectSort({ value, onChange }: ProjectSortProps) {
+export function ProjectSort({ value, onChange, nearActive = false }: ProjectSortProps) {
+    const fields = SORT_FIELDS.filter((f) => nearActive || f.label !== 'Distance');
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
@@ -98,13 +106,13 @@ export function ProjectSort({ value, onChange }: ProjectSortProps) {
                 type="button"
                 onClick={() => setOpen(!open)}
                 aria-expanded={open}
-                aria-label={value ? `Sort projects, now by ${orderLabel(value)}` : 'Sort projects'}
+                aria-label={value || nearActive ? `Sort projects, now by ${orderLabel(value, nearActive)}` : 'Sort projects'}
                 className={`flex items-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors hover:bg-slate-200 ${FOCUS} ${
-                    value || open ? 'text-slate-900' : 'text-slate-600'
+                    value || nearActive || open ? 'text-slate-900' : 'text-slate-600'
                 }`}
             >
                 <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
-                {orderLabel(value)}
+                {orderLabel(value, nearActive)}
             </button>
 
             {open && (
@@ -113,7 +121,7 @@ export function ProjectSort({ value, onChange }: ProjectSortProps) {
                     aria-label="Sort projects by"
                     className="absolute right-0 top-full z-40 mt-1 w-64 rounded-lg border border-slate-200 bg-white p-2 shadow-lg"
                 >
-                    {SORT_FIELDS.map((field) => (
+                    {fields.map((field) => (
                         <div key={field.label} className="flex items-center justify-between gap-3 py-1 pl-2">
                             <span className="text-sm text-slate-700">{field.label}</span>
                             <div className="flex gap-1">
@@ -124,7 +132,7 @@ export function ProjectSort({ value, onChange }: ProjectSortProps) {
                                             key={choice.value}
                                             type="button"
                                             aria-pressed={on}
-                                            aria-label={`${field.label}: ${choice.label}`}
+                                            aria-label={field.label === 'Distance' ? 'Nearest first' : `${field.label}: ${choice.label}`}
                                             onClick={() => choose(choice.value)}
                                             className={`w-16 rounded py-1.5 text-center font-medium transition-colors ${FOCUS} ${
                                                 on ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'

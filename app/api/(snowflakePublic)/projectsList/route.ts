@@ -2,7 +2,9 @@
 
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/snowflake';
-import { RECENT_LIMIT, buildFilterWheres, chosenOrderClause, getSort, orderByClause } from './_filters';
+import {
+    METERS_PER_MILE, RECENT_LIMIT, buildFilterWheres, chosenOrderClause, getSort, nearbyJoin, orderByClause,
+} from './_filters';
 
 const DB     = process.env.SNOWFLAKE_DATABASE;
 const SCHEMA = process.env.SNOWFLAKE_SCHEMA;
@@ -26,6 +28,7 @@ interface ProjectRow {
     CREATE_DATE: string | null;
     START_DATE: string | null;
     END_DATE: string | null;
+    DISTANCE_M: number | null;
 }
 
 interface CountRow {
@@ -77,7 +80,12 @@ function buildQuery(sp: URLSearchParams) {
 
     wheres.push(...buildFilterWheres(sp, t, 'c'));
 
+    // Projects near a city or ZIP code. A join, so the count and every page use it too.
+    const near = nearbyJoin(sp, t);
+    if (near) joins.push(near);
+
     return {
+        nearActive:  !!near,
         joinClause:  joins.join('\n        '),
         whereClause: wheres.length > 0 ? wheres.join('\n            AND ') : '1=1',
     };
@@ -102,6 +110,8 @@ function mapRow(r: ProjectRow) {
         programAdminId:    r.PROGRAM_ADMIN_ID,
         startDate:         r.START_DATE,
         endDate:           r.END_DATE,
+        // Straight-line miles to the project's nearest locations; only with ?near=
+        distanceMiles:     r.DISTANCE_M == null ? null : Number(r.DISTANCE_M) / METERS_PER_MILE,
         INVESTMENT_PROGRAM_PERIOD_PERIOD_ID: r.INVESTMENT_PROGRAM_PERIOD_PERIOD_ID,
     };
 }
@@ -118,7 +128,7 @@ export async function GET(request: Request) {
         const offset = sort ? 0 : (page - 1) * limit;
 
         const t = `${DB}.${SCHEMA}`;
-        const { joinClause, whereClause } = buildQuery(searchParams);
+        const { joinClause, whereClause, nearActive } = buildQuery(searchParams);
 
         const listSql = `
                 SELECT
@@ -135,6 +145,7 @@ export async function GET(request: Request) {
                     TO_CHAR(p.PROJECT_END_DATE, 'YYYY-MM-DD') AS END_DATE,
                     c.COMPANY_NAME,
                     fd.COMMITED_FUNDING_AMT,
+                    ${nearActive ? 'near.DISTANCE_M' : 'NULL'} AS DISTANCE_M,
                     LISTAGG(DISTINCT ia.INVESTMENT_AREA_NAME, ', ')
                         WITHIN GROUP (ORDER BY ia.INVESTMENT_AREA_NAME) AS INVESTMENT_AREAS
                 FROM ${t}.PROJECT p
@@ -155,9 +166,9 @@ export async function GET(request: Request) {
                     p.PROJECT_START_DATE,
                     p.PROJECT_END_DATE,
                     c.COMPANY_NAME,
-                    fd.COMMITED_FUNDING_AMT`;
+                    fd.COMMITED_FUNDING_AMT${nearActive ? ',\n                    near.DISTANCE_M' : ''}`;
 
-        const defaultOrder = `ORDER BY ${orderByClause(sort)}`;
+        const defaultOrder = `ORDER BY ${orderByClause(sort, nearActive)}`;
         const pageClause = `LIMIT ${limit} OFFSET ${offset}`;
         const chosenOrder = chosenOrderClause(searchParams);
 
